@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
+import { Tooltip } from "@douyinfe/semi-ui";
 import { supabase } from "../api/supabase";
 
-const CURSOR_COLORS = [
-  "#3b82f6",
-  "#10b981",
-  "#f59e0b",
-  "#ef4444",
-  "#8b5cf6",
-  "#06b6d4",
-  "#ec4899",
-  "#14b8a6",
+const ANONYMOUS_ANIMALS = [
+  { name: "Fox", emoji: "🦊", color: "#ea580c" },
+  { name: "Otter", emoji: "🦦", color: "#0284c7" },
+  { name: "Panda", emoji: "🐼", color: "#4f46e5" },
+  { name: "Koala", emoji: "🐨", color: "#0d9488" },
+  { name: "Penguin", emoji: "🐧", color: "#2563eb" },
+  { name: "Tiger", emoji: "🐯", color: "#d97706" },
+  { name: "Owl", emoji: "🦉", color: "#7c3aed" },
+  { name: "Dolphin", emoji: "🐬", color: "#0891b2" },
+  { name: "Rabbit", emoji: "🐰", color: "#db2777" },
+  { name: "Wolf", emoji: "🐺", color: "#475569" },
 ];
 
 const BROADCAST_THROTTLE_MS = 35;
@@ -18,21 +22,30 @@ const CURSOR_IDLE_TIMEOUT_MS = 8000;
 
 function getOrCreateIdentity() {
   const storageKey = "drawdb_collab_identity";
+  let savedName = "";
   try {
+    savedName = (localStorage.getItem("drawdb_user_name") || "").trim();
     const saved = sessionStorage.getItem(storageKey);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed?.emoji && parsed?.color) {
+        return savedName ? { ...parsed, name: savedName } : parsed;
+      }
+    }
   } catch {
     // ignore storage errors
   }
 
-  const num = Math.floor(1000 + Math.random() * 9000);
+  const animal =
+    ANONYMOUS_ANIMALS[Math.floor(Math.random() * ANONYMOUS_ANIMALS.length)];
   const identity = {
     id:
       typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
-        : `user-${Date.now()}-${num}`,
-    name: `User-${num}`,
-    color: CURSOR_COLORS[Math.floor(Math.random() * CURSOR_COLORS.length)],
+        : `user-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+    name: savedName || `Anonymous ${animal.name}`,
+    emoji: savedName ? "" : animal.emoji,
+    color: animal.color,
   };
 
   try {
@@ -57,6 +70,14 @@ function describeClickTarget(target) {
   return raw.replace(/\s+/g, " ").trim().slice(0, 28);
 }
 
+function avatarLabel(user) {
+  if (user.emoji) return user.emoji;
+  return String(user.name || "?")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+}
+
 export default function RealtimeCursors() {
   const { id: diagramId } = useParams();
   const roomId = diagramId || "shared-workspace";
@@ -69,7 +90,11 @@ export default function RealtimeCursors() {
   const [cursors, setCursors] = useState({});
   const [clicks, setClicks] = useState([]);
   const [onlineUsers, setOnlineUsers] = useState([]);
-  const [connected, setConnected] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState(null);
+
+  useEffect(() => {
+    setHeaderSlot(document.getElementById("collab-presence-slot"));
+  }, []);
 
   useEffect(() => {
     if (!supabase) return undefined;
@@ -114,15 +139,13 @@ export default function RealtimeCursors() {
 
     channel.subscribe(async (status) => {
       if (status === "SUBSCRIBED") {
-        setConnected(true);
         await channel.track({
           id: me.id,
           name: me.name,
+          emoji: me.emoji,
           color: me.color,
           joinedAt: Date.now(),
         });
-      } else {
-        setConnected(false);
       }
     });
 
@@ -139,6 +162,7 @@ export default function RealtimeCursors() {
         payload: {
           id: me.id,
           name: me.name,
+          emoji: me.emoji,
           color: me.color,
           rx: e.clientX / w,
           ry: e.clientY / h,
@@ -155,6 +179,7 @@ export default function RealtimeCursors() {
         payload: {
           id: me.id,
           name: me.name,
+          emoji: me.emoji,
           color: me.color,
           rx: e.clientX / w,
           ry: e.clientY / h,
@@ -193,35 +218,41 @@ export default function RealtimeCursors() {
 
   if (!supabase) return null;
 
-  const otherUsers = onlineUsers.filter((u) => u.id !== me.id);
+  const displayUsers = onlineUsers.length ? onlineUsers : [me];
+  const visibleUsers = displayUsers.slice(0, 5);
+  const extraCount = displayUsers.length - visibleUsers.length;
+
+  const avatarStack = (
+    <div className="flex items-center -space-x-1.5 me-1 select-none">
+      {visibleUsers.map((user) => {
+        const isMe = user.id === me.id;
+        return (
+          <Tooltip
+            key={user.id}
+            content={`${user.name}${isMe ? " (You)" : ""}`}
+            position="bottom"
+          >
+            <div
+              className="w-7 h-7 rounded-full flex items-center justify-center text-sm font-semibold text-white ring-2 ring-white dark:ring-zinc-900 shadow-sm cursor-default"
+              style={{ backgroundColor: user.color }}
+              aria-label={user.name}
+            >
+              {avatarLabel(user)}
+            </div>
+          </Tooltip>
+        );
+      })}
+      {extraCount > 0 && (
+        <div className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 ring-2 ring-white dark:ring-zinc-900">
+          +{extraCount}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <>
-      {/* Live presence badge */}
-      <div className="fixed bottom-3 right-3 z-[9998] flex items-center gap-1.5 rounded-full border border-zinc-300/80 dark:border-zinc-700 bg-white/90 dark:bg-zinc-900/90 backdrop-blur px-2.5 py-1 text-[11px] shadow-sm pointer-events-none select-none">
-        <span
-          className={`inline-block w-2 h-2 rounded-full ${
-            connected ? "bg-emerald-500" : "bg-amber-500"
-          }`}
-        />
-        <span className="font-medium text-zinc-700 dark:text-zinc-200">
-          {connected
-            ? `Live · ${onlineUsers.length || 1} online`
-            : "Connecting..."}
-        </span>
-        {otherUsers.length > 0 && (
-          <div className="flex items-center -space-x-1 ms-1">
-            {otherUsers.slice(0, 5).map((u) => (
-              <span
-                key={u.id}
-                className="inline-block w-3 h-3 rounded-full ring-1 ring-white dark:ring-zinc-900"
-                style={{ backgroundColor: u.color }}
-                title={u.name}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      {headerSlot && createPortal(avatarStack, headerSlot)}
 
       {/* Remote click ripples */}
       <div className="fixed inset-0 pointer-events-none z-[9997] overflow-hidden">
@@ -278,6 +309,7 @@ export default function RealtimeCursors() {
               className="ms-3 -mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white whitespace-nowrap shadow-sm"
               style={{ backgroundColor: cursor.color }}
             >
+              {cursor.emoji ? `${cursor.emoji} ` : ""}
               {cursor.name}
             </div>
           </div>

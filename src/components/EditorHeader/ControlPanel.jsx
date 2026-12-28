@@ -2153,6 +2153,7 @@ export default function ControlPanel({
           >
             {header()}
             <div className="flex items-center gap-2 me-7">
+              <div id="collab-presence-slot" className="flex items-center" />
               <Slot name="header-actions-start" />
               {!isTemplate && (
                 <Button

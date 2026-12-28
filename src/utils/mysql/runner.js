@@ -7,8 +7,8 @@ const ALASQL_SCRIPT_URL = "/vendor/alasql.min.js";
 let alaSqlLoadPromise = null;
 
 /**
- * Lazy-load AlaSQL from /vendor/alasql.min.js as a classic browser script
- * so window.alasql works identically in dev and Vite/Rolldown production builds.
+ * Load AlaSQL with shadowed define/exports/module so Monaco's AMD loader
+ * (window.define.amd) cannot intercept AlaSQL's UMD wrapper.
  */
 function loadAlaSQL() {
   if (typeof window !== "undefined" && typeof window.alasql === "function") {
@@ -16,38 +16,23 @@ function loadAlaSQL() {
   }
   if (alaSqlLoadPromise) return alaSqlLoadPromise;
 
-  alaSqlLoadPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector(
-      `script[src="${ALASQL_SCRIPT_URL}"]`,
-    );
-    if (existing) {
-      existing.addEventListener("load", () => {
-        if (typeof window.alasql === "function") resolve(window.alasql);
-        else reject(new Error("AlaSQL script loaded without window.alasql"));
-      });
-      existing.addEventListener("error", () =>
-        reject(new Error("Failed to load AlaSQL script")),
-      );
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.src = ALASQL_SCRIPT_URL;
-    script.async = true;
-    script.onload = () => {
-      if (typeof window.alasql === "function") {
-        resolve(window.alasql);
-      } else {
-        alaSqlLoadPromise = null;
-        reject(new Error("AlaSQL script loaded without window.alasql"));
+  alaSqlLoadPromise = fetch(ALASQL_SCRIPT_URL)
+    .then((res) => {
+      if (!res.ok) throw new Error(`Failed to fetch AlaSQL (${res.status})`);
+      return res.text();
+    })
+    .then((code) => {
+      const exec = new Function("define", "exports", "module", code);
+      exec.call(window, undefined, undefined, undefined);
+      if (typeof window.alasql !== "function") {
+        throw new Error("AlaSQL loaded without window.alasql");
       }
-    };
-    script.onerror = () => {
+      return window.alasql;
+    })
+    .catch((err) => {
       alaSqlLoadPromise = null;
-      reject(new Error("Failed to load AlaSQL script"));
-    };
-    document.head.appendChild(script);
-  });
+      throw err;
+    });
 
   return alaSqlLoadPromise;
 }
