@@ -269,7 +269,14 @@ export default memo(function Table({
         width={width + shadowInset * 2}
         height={height + shadowInset * 2}
         className="group"
-        onPointerDown={() => onPointerDown(tableData, ObjectType.TABLE)}
+        onPointerDown={() => {
+          onPointerDown(tableData, ObjectType.TABLE);
+          window.dispatchEvent(
+            new CustomEvent("drawdb:spotlight-table", {
+              detail: { tableName: tableData.name },
+            }),
+          );
+        }}
         onPointerEnter={(e) => e.isPrimary && setHovered(true)}
         onPointerLeave={(e) => e.isPrimary && setHovered(false)}
       >

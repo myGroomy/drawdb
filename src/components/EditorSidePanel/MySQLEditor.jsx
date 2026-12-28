@@ -367,12 +367,49 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       renderRemoteSelections();
     };
 
+    const handleSpotlightTable = (e) => {
+      const tableName = e.detail?.tableName;
+      const editor = editorRef.current;
+      const monaco = monacoRef.current;
+      const model = editor?.getModel();
+      if (!tableName || !editor || !monaco || !model || model.isDisposed()) {
+        return;
+      }
+      const escaped = String(tableName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = new RegExp(
+        `CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+[\\\`"]?${escaped}[\\\`"]?\\b`,
+        "i",
+      ).exec(model.getValue());
+      if (!match) return;
+      const pos = model.getPositionAt(match.index);
+      editor.revealLineInCenter(pos.lineNumber);
+      editor.setPosition(pos);
+      const decIds = editor.deltaDecorations(
+        [],
+        [
+          {
+            range: new monaco.Range(
+              pos.lineNumber,
+              1,
+              pos.lineNumber,
+              model.getLineMaxColumn(pos.lineNumber),
+            ),
+            options: { className: "remote-code-selection" },
+          },
+        ],
+      );
+      setTimeout(() => {
+        if (!model.isDisposed()) editor.deltaDecorations(decIds, []);
+      }, 1500);
+    };
+
     window.addEventListener("drawdb:remote-code-edit", handleRemoteCodeEdit);
     window.addEventListener(
       "drawdb:remote-code-selection",
       handleRemoteCodeSelection,
     );
     window.addEventListener("drawdb:spotlight-user", handleSpotlightUser);
+    window.addEventListener("drawdb:spotlight-table", handleSpotlightTable);
     window.addEventListener("drawdb:editor-scrolled", renderRemoteSelections);
     const pruneTimer = setInterval(renderRemoteSelections, 2000);
 
@@ -387,6 +424,10 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
         handleRemoteCodeSelection,
       );
       window.removeEventListener("drawdb:spotlight-user", handleSpotlightUser);
+      window.removeEventListener(
+        "drawdb:spotlight-table",
+        handleSpotlightTable,
+      );
       window.removeEventListener(
         "drawdb:editor-scrolled",
         renderRemoteSelections,
