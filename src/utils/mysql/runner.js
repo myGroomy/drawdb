@@ -2,6 +2,55 @@ import { splitStatements } from "./parse";
 import { checkSupabaseHealth } from "../../api/supabase";
 
 const SQL_API_BASE = import.meta.env.VITE_SQL_API_URL || "";
+const ALASQL_SCRIPT_URL = "/vendor/alasql.min.js";
+
+let alaSqlLoadPromise = null;
+
+/**
+ * Lazy-load AlaSQL from /vendor/alasql.min.js as a classic browser script
+ * so window.alasql works identically in dev and Vite/Rolldown production builds.
+ */
+function loadAlaSQL() {
+  if (typeof window !== "undefined" && typeof window.alasql === "function") {
+    return Promise.resolve(window.alasql);
+  }
+  if (alaSqlLoadPromise) return alaSqlLoadPromise;
+
+  alaSqlLoadPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector(
+      `script[src="${ALASQL_SCRIPT_URL}"]`,
+    );
+    if (existing) {
+      existing.addEventListener("load", () => {
+        if (typeof window.alasql === "function") resolve(window.alasql);
+        else reject(new Error("AlaSQL script loaded without window.alasql"));
+      });
+      existing.addEventListener("error", () =>
+        reject(new Error("Failed to load AlaSQL script")),
+      );
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = ALASQL_SCRIPT_URL;
+    script.async = true;
+    script.onload = () => {
+      if (typeof window.alasql === "function") {
+        resolve(window.alasql);
+      } else {
+        alaSqlLoadPromise = null;
+        reject(new Error("AlaSQL script loaded without window.alasql"));
+      }
+    };
+    script.onerror = () => {
+      alaSqlLoadPromise = null;
+      reject(new Error("Failed to load AlaSQL script"));
+    };
+    document.head.appendChild(script);
+  });
+
+  return alaSqlLoadPromise;
+}
 
 /**
  * Normalize MySQL-specific syntax quirks so AlaSQL can execute DDL/DML
@@ -47,28 +96,9 @@ export async function checkMySQLBridge() {
 }
 
 async function runViaAlaSQL(sql) {
-  const mod = await import("alasql");
-  const alasql =
-    typeof mod?.default === "function"
-      ? mod.default
-      : typeof mod?.alasql === "function"
-        ? mod.alasql
-        : typeof window !== "undefined" && typeof window.alasql === "function"
-          ? window.alasql
-          : mod?.default ?? mod;
-
+  const alasql = await loadAlaSQL();
   const dbId = `drawdb_sandbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  let execFn;
-  if (typeof alasql?.Database === "function") {
-    const db = new alasql.Database(dbId);
-    execFn = (query) => db.exec(query);
-  } else if (typeof alasql?.exec === "function") {
-    execFn = (query) => alasql.exec(query);
-  } else if (typeof alasql === "function") {
-    execFn = (query) => alasql(query);
-  } else {
-    throw new Error("AlaSQL engine failed to load in browser");
-  }
+  const db = new alasql.Database(dbId);
 
   const statements = splitStatements(sql ?? "");
   const results = [];
@@ -87,7 +117,7 @@ async function runViaAlaSQL(sql) {
 
     const start = performance.now();
     try {
-      const output = execFn(cleaned);
+      const output = db.exec(cleaned);
       const durationMs = Math.round((performance.now() - start) * 100) / 100;
 
       if (Array.isArray(output)) {
