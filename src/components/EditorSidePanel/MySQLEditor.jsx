@@ -135,6 +135,12 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
   const baseRef = useRef(null);
   const printedRef = useRef(null);
   const reportedRef = useRef([]);
+  const isRemoteEditRef = useRef(false);
+  const lastCodeEmitRef = useRef(0);
+  const codeEmitTimerRef = useRef(null);
+  const lastSelEmitRef = useRef(0);
+  const remoteDecorationsRef = useRef([]);
+  const remoteSelectionsRef = useRef({});
   const nonDdlRef = useRef(Array.isArray(sharedNonDdl) ? sharedNonDdl : []);
   const initialValueRef = useRef(null);
 
@@ -256,15 +262,131 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
 
   useEffect(
     () => () => {
+      clearTimeout(codeEmitTimerRef.current);
       applyDraftRef.current();
       onProblemsChangeRef.current?.([]);
     },
     [],
   );
 
+  useEffect(() => {
+    const renderRemoteSelections = () => {
+      const editor = editorRef.current;
+      const monaco = monacoRef.current;
+      if (!editor || !monaco) return;
+
+      const cutoff = Date.now() - 8000;
+      const next = {};
+      const decorations = [];
+
+      for (const [userId, item] of Object.entries(
+        remoteSelectionsRef.current,
+      )) {
+        if (item.updatedAt < cutoff) continue;
+        next[userId] = item;
+        const sel = item.selection;
+        if (!sel) continue;
+
+        const isEmpty =
+          sel.startLineNumber === sel.endLineNumber &&
+          sel.startColumn === sel.endColumn;
+        const label = `${item.emoji ? `${item.emoji} ` : ""}${item.name}`;
+
+        decorations.push({
+          range: new monaco.Range(
+            sel.startLineNumber,
+            sel.startColumn,
+            sel.endLineNumber,
+            isEmpty ? sel.endColumn + 1 : sel.endColumn,
+          ),
+          options: {
+            className: isEmpty ? "remote-code-cursor" : "remote-code-selection",
+            hoverMessage: { value: `**${label}**` },
+          },
+        });
+      }
+
+      remoteSelectionsRef.current = next;
+      remoteDecorationsRef.current = editor.deltaDecorations(
+        remoteDecorationsRef.current,
+        decorations,
+      );
+    };
+
+    const handleRemoteCodeEdit = (e) => {
+      const text = e.detail?.text;
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (typeof text !== "string" || !editor || !model || model.isDisposed()) {
+        return;
+      }
+      if (model.getValue() === text) return;
+
+      const pos = editor.getPosition();
+      isRemoteEditRef.current = true;
+      model.setValue(text);
+      if (pos) {
+        const line = Math.min(pos.lineNumber, model.getLineCount());
+        const col = Math.min(pos.column, model.getLineMaxColumn(line));
+        editor.setPosition({ lineNumber: line, column: col });
+      }
+      isRemoteEditRef.current = false;
+      draftRef.current = text;
+      printedRef.current = text;
+      onSqlChange?.(text);
+      cancelPendingApply();
+      timerRef.current = setTimeout(
+        () => applyDraftRef.current(),
+        APPLY_DELAY_MS,
+      );
+    };
+
+    const handleRemoteCodeSelection = (e) => {
+      const payload = e.detail;
+      if (!payload?.id || !payload?.selection) return;
+      remoteSelectionsRef.current[payload.id] = {
+        ...payload,
+        updatedAt: Date.now(),
+      };
+      renderRemoteSelections();
+    };
+
+    window.addEventListener("drawdb:remote-code-edit", handleRemoteCodeEdit);
+    window.addEventListener(
+      "drawdb:remote-code-selection",
+      handleRemoteCodeSelection,
+    );
+    const pruneTimer = setInterval(renderRemoteSelections, 2000);
+
+    return () => {
+      clearInterval(pruneTimer);
+      window.removeEventListener(
+        "drawdb:remote-code-edit",
+        handleRemoteCodeEdit,
+      );
+      window.removeEventListener(
+        "drawdb:remote-code-selection",
+        handleRemoteCodeSelection,
+      );
+    };
+  }, [onSqlChange]);
+
   const handleChange = (value) => {
     onSqlChange?.(value);
     if (readOnlyRef.current) return;
+
+    if (!isRemoteEditRef.current && typeof value === "string") {
+      const emit = () => {
+        lastCodeEmitRef.current = Date.now();
+        window.dispatchEvent(
+          new CustomEvent("drawdb:code-edit", { detail: { text: value } }),
+        );
+      };
+      const elapsed = Date.now() - lastCodeEmitRef.current;
+      clearTimeout(codeEmitTimerRef.current);
+      if (elapsed >= 150) emit();
+      else codeEmitTimerRef.current = setTimeout(emit, 150 - elapsed);
+    }
 
     if (value === printedRef.current) {
       cancelPendingApply();
@@ -289,6 +411,24 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     editor.onDidBlurEditorText(() => {
       setFocused(false);
       applyDraftRef.current();
+    });
+    editor.onDidChangeCursorSelection((e) => {
+      const now = Date.now();
+      if (now - lastSelEmitRef.current < 80) return;
+      lastSelEmitRef.current = now;
+      const sel = e.selection;
+      window.dispatchEvent(
+        new CustomEvent("drawdb:code-selection", {
+          detail: {
+            selection: {
+              startLineNumber: sel.startLineNumber,
+              startColumn: sel.startColumn,
+              endLineNumber: sel.endLineNumber,
+              endColumn: sel.endColumn,
+            },
+          },
+        }),
+      );
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () =>
       applyDraftRef.current(),

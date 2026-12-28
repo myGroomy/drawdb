@@ -180,6 +180,20 @@ export default function RealtimeCursors({
       });
     });
 
+    channel.on("broadcast", { event: "code-edit" }, ({ payload }) => {
+      if (!payload || payload.id === me.id) return;
+      window.dispatchEvent(
+        new CustomEvent("drawdb:remote-code-edit", { detail: payload }),
+      );
+    });
+
+    channel.on("broadcast", { event: "code-selection" }, ({ payload }) => {
+      if (!payload || payload.id === me.id) return;
+      window.dispatchEvent(
+        new CustomEvent("drawdb:remote-code-selection", { detail: payload }),
+      );
+    });
+
     channelRef.current = channel;
 
     channel.subscribe(async (status) => {
@@ -238,12 +252,45 @@ export default function RealtimeCursors({
       });
     };
 
+    const handleLocalCodeEdit = (e) => {
+      const text = e.detail?.text;
+      if (typeof text !== "string") return;
+      channel.send({
+        type: "broadcast",
+        event: "code-edit",
+        payload: {
+          id: me.id,
+          name: me.name,
+          emoji: me.emoji,
+          color: me.color,
+          text,
+        },
+      });
+    };
+
+    const handleLocalCodeSelection = (e) => {
+      if (!e.detail?.selection) return;
+      channel.send({
+        type: "broadcast",
+        event: "code-selection",
+        payload: {
+          id: me.id,
+          name: me.name,
+          emoji: me.emoji,
+          color: me.color,
+          selection: e.detail.selection,
+        },
+      });
+    };
+
     window.addEventListener("pointermove", handlePointerMove, {
       passive: true,
     });
     window.addEventListener("pointerdown", handlePointerDown, {
       passive: true,
     });
+    window.addEventListener("drawdb:code-edit", handleLocalCodeEdit);
+    window.addEventListener("drawdb:code-selection", handleLocalCodeSelection);
 
     const pruneInterval = setInterval(() => {
       const cutoff = Date.now() - CURSOR_IDLE_TIMEOUT_MS;
@@ -264,6 +311,11 @@ export default function RealtimeCursors({
       channelRef.current = null;
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("drawdb:code-edit", handleLocalCodeEdit);
+      window.removeEventListener(
+        "drawdb:code-selection",
+        handleLocalCodeSelection,
+      );
       supabase.removeChannel(channel);
     };
   }, [roomId, me]);
