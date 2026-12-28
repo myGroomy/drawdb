@@ -11,6 +11,7 @@ import SaveStateContextProvider from "../context/SaveStateContext";
 import EnumsContextProvider from "../context/EnumsContext";
 import ViewsContextProvider from "../context/ViewsContext";
 import WorkSpace from "../components/Workspace";
+import RealtimeCursors from "../components/RealtimeCursors";
 import { useThemedPage } from "../hooks";
 
 export default function Editor() {
@@ -30,6 +31,7 @@ export default function Editor() {
                         <TablesContextProvider>
                           <SaveStateContextProvider>
                             <WorkSpace />
+                            <RealtimeCursors />
                           </SaveStateContextProvider>
                         </TablesContextProvider>
                       </ViewsContextProvider>
