@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner, Button } from "@douyinfe/semi-ui";
-import { IconClose, IconPlay } from "@douyinfe/semi-icons";
+import {
+  IconClose,
+  IconCopy,
+  IconExpand,
+  IconMinimize,
+  IconPlay,
+} from "@douyinfe/semi-icons";
 import { useTranslation } from "react-i18next";
 import { Action, DB, ObjectType } from "../../data/constants";
 import { useDiagram, useEnums, useLayout, useUndoRedo } from "../../hooks";
@@ -10,6 +16,11 @@ import { toMySQL } from "../../utils/exportSQL/mysql";
 import { parseMySQL } from "../../utils/mysql/parse";
 import { reconcileMySQL } from "../../utils/mysql/reconcile";
 import { checkMySQLBridge, runMySQLSandbox } from "../../utils/mysql/runner";
+import {
+  buildActivitySteps,
+  emitActivitySequence,
+  parseTriggerGraph,
+} from "../../utils/mysql/activity";
 import CodeEditor from "../CodeEditor";
 
 const APPLY_DELAY_MS = 500;
@@ -64,7 +75,7 @@ function generateMySQL(diagram, nonDdlStatements = []) {
   return "";
 }
 
-export default function MySQLEditor({ onProblemsChange }) {
+export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
   const diagram = useDiagram();
   const { enums, setEnums } = useEnums();
   const { layout } = useLayout();
@@ -78,6 +89,8 @@ export default function MySQLEditor({ onProblemsChange }) {
   const [focused, setFocused] = useState(false);
   const [running, setRunning] = useState(false);
   const [runResults, setRunResults] = useState(null);
+  const [resultFilter, setResultFilter] = useState("tables");
+  const [resultsExpanded, setResultsExpanded] = useState(false);
   const [engineInfo, setEngineInfo] = useState(null);
 
   useEffect(() => {
@@ -242,6 +255,7 @@ export default function MySQLEditor({ onProblemsChange }) {
   );
 
   const handleChange = (value) => {
+    onSqlChange?.(value);
     if (readOnlyRef.current) return;
 
     if (value === printedRef.current) {
@@ -284,7 +298,18 @@ export default function MySQLEditor({ onProblemsChange }) {
     setRunning(true);
     try {
       const payload = await runMySQLSandbox(sql);
-      setRunResults(payload.results ?? payload);
+      const results = payload.results ?? payload;
+      setRunResults(results);
+      const hasRows =
+        Array.isArray(results) && results.some((r) => r.status === "rows");
+      setResultFilter(hasRows ? "tables" : "all");
+      const hasError =
+        Array.isArray(results) && results.some((r) => r.status === "error");
+      const triggerGraph = parseTriggerGraph(sql);
+      emitActivitySequence(
+        buildActivitySteps(sql, triggerGraph, hasError),
+        280,
+      );
       if (payload.engine) {
         setEngineInfo((prev) => ({
           ...prev,
@@ -305,6 +330,33 @@ export default function MySQLEditor({ onProblemsChange }) {
     }
   }, [t]);
 
+  const copyTableAsCSV = (columns, rows) => {
+    const escapeCell = (val) => {
+      if (val === null || val === undefined) return "";
+      const str = String(val);
+      return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+    };
+    const csv = [
+      columns.map(escapeCell).join(","),
+      ...rows.map((row) =>
+        columns.map((col) => escapeCell(row[col])).join(","),
+      ),
+    ].join("\n");
+    navigator.clipboard?.writeText(csv).catch(() => {});
+  };
+
+  const tableResultCount = runResults
+    ? runResults.filter((r) => r.status === "rows").length
+    : 0;
+  const errorResultCount = runResults
+    ? runResults.filter((r) => r.status === "error").length
+    : 0;
+  const visibleResults = runResults
+    ? resultFilter === "tables"
+      ? runResults.filter((r) => r.status === "rows" || r.status === "error")
+      : runResults
+    : [];
+
   return (
     <div className="flex flex-col h-full">
       {isNonMySQL && (
@@ -322,9 +374,7 @@ export default function MySQLEditor({ onProblemsChange }) {
               engineInfo?.ok ? "bg-green-500" : "bg-yellow-500"
             }`}
           />
-          {engineInfo?.ok
-            ? `MySQL Docker${engineInfo.version ? ` (${engineInfo.version})` : ""}`
-            : t("mysql_sandbox_label")}
+          {engineInfo?.label ?? t("mysql_sandbox_label")}
         </span>
         <Button
           size="small"
@@ -356,21 +406,69 @@ export default function MySQLEditor({ onProblemsChange }) {
         />
       </div>
       {runResults && (
-        <div className="border-t border-color max-h-[200px] overflow-y-auto p-2 text-xs shrink-0">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="font-medium">
-              {t("sql_results")} ({runResults.length})
-            </span>
-            <button
-              className="opacity-60 hover:opacity-100"
-              onClick={() => setRunResults(null)}
-              title={t("close")}
-            >
-              <IconClose size="small" />
-            </button>
+        <div
+          className={`border-t border-color flex flex-col p-2 text-xs shrink-0 transition-all ${
+            resultsExpanded ? "max-h-[460px]" : "max-h-[240px]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="font-medium">
+                {t("sql_results")} ({tableResultCount} tabel
+                {errorResultCount > 0 ? `, ${errorResultCount} error` : ""})
+              </span>
+              <div className="segmented-bg inline-flex items-center p-0.5 rounded-sm text-[11px]">
+                <button
+                  className={`segmented-item px-1.5 py-0.5 rounded-sm transition-all ${
+                    resultFilter === "tables"
+                      ? "segmented-item-active font-medium shadow-sm"
+                      : "opacity-60 hover:opacity-100"
+                  }`}
+                  onClick={() => setResultFilter("tables")}
+                >
+                  Tabel ({tableResultCount})
+                </button>
+                <button
+                  className={`segmented-item px-1.5 py-0.5 rounded-sm transition-all ${
+                    resultFilter === "all"
+                      ? "segmented-item-active font-medium shadow-sm"
+                      : "opacity-60 hover:opacity-100"
+                  }`}
+                  onClick={() => setResultFilter("all")}
+                >
+                  Semua ({runResults.length})
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                className="opacity-60 hover:opacity-100"
+                onClick={() => setResultsExpanded((v) => !v)}
+                title={resultsExpanded ? "Kecilkan" : "Perbesar"}
+              >
+                {resultsExpanded ? (
+                  <IconMinimize size="small" />
+                ) : (
+                  <IconExpand size="small" />
+                )}
+              </button>
+              <button
+                className="opacity-60 hover:opacity-100"
+                onClick={() => setRunResults(null)}
+                title={t("close")}
+              >
+                <IconClose size="small" />
+              </button>
+            </div>
           </div>
-          <div className="space-y-1.5">
-            {runResults.map((res, idx) => (
+          <div className="space-y-2 overflow-y-auto flex-1 min-h-0">
+            {visibleResults.length === 0 && (
+              <div className="opacity-60 py-2">
+                Tidak ada output tabel `SELECT`. Klik tab <b>Semua</b> untuk
+                melihat log DDL/DML.
+              </div>
+            )}
+            {visibleResults.map((res, idx) => (
               <div
                 key={idx}
                 className={`p-1.5 rounded border border-color ${
@@ -392,41 +490,68 @@ export default function MySQLEditor({ onProblemsChange }) {
                   </div>
                 )}
                 {res.status === "rows" && (
-                  <div className="overflow-x-auto">
-                    <div className="text-green-600 mb-1">
-                      {res.rows.length} row(s) · {res.durationMs}ms
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-green-600 font-medium">
+                        {res.rows.length} baris · {res.columns.length} kolom ·{" "}
+                        {res.durationMs}ms
+                      </span>
+                      {res.columns.length > 0 && (
+                        <button
+                          className="inline-flex items-center gap-1 opacity-70 hover:opacity-100 text-[11px]"
+                          onClick={() => copyTableAsCSV(res.columns, res.rows)}
+                          title="Copy CSV"
+                        >
+                          <IconCopy size="small" />
+                          CSV
+                        </button>
+                      )}
                     </div>
-                    {res.columns.length > 0 && (
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr>
-                            {res.columns.map((col) => (
-                              <th
-                                key={col}
-                                className="border border-color px-1.5 py-0.5 font-medium"
-                              >
-                                {col}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {res.rows.slice(0, 50).map((row, rIdx) => (
-                            <tr key={rIdx}>
+                    {res.columns.length > 0 ? (
+                      <div className="overflow-auto max-h-[260px] rounded border border-color">
+                        <table className="w-full text-left border-collapse">
+                          <thead className="sticky top-0 bg-zinc-200/80 dark:bg-zinc-800">
+                            <tr>
                               {res.columns.map((col) => (
-                                <td
+                                <th
                                   key={col}
-                                  className="border border-color px-1.5 py-0.5"
+                                  className="border-b border-r last:border-r-0 border-color px-2 py-1 font-semibold whitespace-nowrap"
                                 >
-                                  {row[col] === null || row[col] === undefined
-                                    ? "NULL"
-                                    : String(row[col])}
-                                </td>
+                                  {col}
+                                </th>
                               ))}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {res.rows.slice(0, 100).map((row, rIdx) => (
+                              <tr
+                                key={rIdx}
+                                className={
+                                  rIdx % 2 === 1 ? "bg-zinc-500/5" : ""
+                                }
+                              >
+                                {res.columns.map((col) => (
+                                  <td
+                                    key={col}
+                                    className="border-b last:border-b-0 border-r last:border-r-0 border-color px-2 py-1 whitespace-nowrap"
+                                  >
+                                    {row[col] === null ||
+                                    row[col] === undefined ? (
+                                      <span className="italic opacity-50">
+                                        NULL
+                                      </span>
+                                    ) : (
+                                      String(row[col])
+                                    )}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="opacity-60">0 baris dikembalikan</div>
                     )}
                   </div>
                 )}

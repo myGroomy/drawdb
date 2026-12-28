@@ -28,6 +28,7 @@ import { isRtl } from "../../i18n/utils/rtl";
 import i18n from "../../i18n/i18n";
 import DBMLEditor from "./DBMLEditor";
 import MySQLEditor from "./MySQLEditor";
+import MySQLDataPanel from "./MySQLDataPanel";
 import SqlHeaderTab from "./SqlHeaderTab";
 
 export default memo(function SidePanel({ width, resize, setResize }) {
@@ -42,6 +43,7 @@ export default memo(function SidePanel({ width, resize, setResize }) {
   const { viewsCount } = useViews();
   const { t } = useTranslation();
   const [codeProblems, setCodeProblems] = useState([]);
+  const [mysqlScript, setMysqlScript] = useState("");
 
   const tabList = useMemo(() => {
     const tabs = [
@@ -153,11 +155,26 @@ export default memo(function SidePanel({ width, resize, setResize }) {
                   >
                     DBML
                   </button>
+                  <button
+                    className={`segmented-item px-2 py-0.5 rounded-sm transition-all ${
+                      codeLanguage === "data"
+                        ? "segmented-item-active font-medium shadow-sm"
+                        : "opacity-60 hover:opacity-100"
+                    }`}
+                    onClick={() => setCodeLanguage("data")}
+                  >
+                    Data
+                  </button>
                 </div>
               </div>
               <div className="flex-1 min-h-0">
                 {codeLanguage === "mysql" ? (
-                  <MySQLEditor onProblemsChange={setCodeProblems} />
+                  <MySQLEditor
+                    onProblemsChange={setCodeProblems}
+                    onSqlChange={setMysqlScript}
+                  />
+                ) : codeLanguage === "data" ? (
+                  <MySQLDataPanel triggerSql={mysqlScript} />
                 ) : (
                   <DBMLEditor onProblemsChange={setCodeProblems} />
                 )}

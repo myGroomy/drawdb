@@ -1,4 +1,4 @@
-import { memo, useContext, useMemo, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useState } from "react";
 import {
   Action,
   Tab,
@@ -46,6 +46,7 @@ import {
   getRelationshipFields,
 } from "../../utils/utils";
 import ResizeHandles from "./ResizeHandles";
+import { subscribeTableActivity } from "../../utils/mysql/activity";
 
 const shadowInset = 12;
 
@@ -62,6 +63,26 @@ export default memo(function Table({
   const [hoveredField, setHoveredField] = useState(null);
   const [hovered, setHovered] = useState(false);
   const [resizeEngaged, setResizeEngaged] = useState(false);
+  const [activityGlow, setActivityGlow] = useState(null);
+
+  useEffect(() => {
+    let timer;
+    const targetName = String(tableData.name ?? "").toLowerCase();
+    const unsubscribe = subscribeTableActivity((detail) => {
+      if (!detail || detail.tableName !== targetName) return;
+      setActivityGlow(null);
+      requestAnimationFrame(() => setActivityGlow(detail.type));
+      clearTimeout(timer);
+      timer = setTimeout(
+        () => setActivityGlow(null),
+        detail.durationMs ?? 2000,
+      );
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [tableData.name]);
   const { layout } = useLayout();
   const { addTable, deleteTable, deleteField, updateTable } = useContext(
     DiagramActionsContext,
@@ -266,6 +287,14 @@ export default memo(function Table({
                    : isSelected
                      ? "border-solid border-blue-500"
                      : borderColor
+               } ${
+                 activityGlow === "insert"
+                   ? "table-glow-insert"
+                   : activityGlow === "trigger"
+                     ? "table-glow-trigger"
+                     : activityGlow === "error"
+                       ? "table-glow-error"
+                       : ""
                }`}
             style={{ direction: "ltr" }}
           >

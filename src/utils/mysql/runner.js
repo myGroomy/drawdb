@@ -1,8 +1,11 @@
 import { splitStatements } from "./parse";
+import { checkSupabaseHealth } from "../../api/supabase";
+
+const SQL_API_BASE = import.meta.env.VITE_SQL_API_URL || "";
 
 /**
  * Normalize MySQL-specific syntax quirks so AlaSQL can execute DDL/DML
- * cleanly when the Docker MySQL bridge is offline.
+ * cleanly inside the browser when no remote Postgres SQL API is configured.
  */
 function normalizeForSandbox(stmt) {
   return stmt
@@ -16,6 +19,10 @@ function normalizeForSandbox(stmt) {
     .replace(/\bZEROFILL\b/gi, "")
     .replace(/\bON\s+UPDATE\s+CURRENT_TIMESTAMP(?:\(\d*\))?/gi, "")
     .replace(/\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[\s\S]*$/i, "")
+    .replace(
+      /\bCREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)\b[\s\S]*$/i,
+      "",
+    )
     .replace(
       /\bALTER\s+TABLE\b[\s\S]*\bADD\s+(?:CONSTRAINT\s+\S+\s+)?FOREIGN\s+KEY\b[\s\S]*$/i,
       "",
@@ -36,13 +43,7 @@ function normalizeForSandbox(stmt) {
 }
 
 export async function checkMySQLBridge() {
-  try {
-    const res = await fetch("/api/mysql/health");
-    if (!res.ok) return { ok: false };
-    return await res.json();
-  } catch {
-    return { ok: false };
-  }
+  return checkSupabaseHealth();
 }
 
 async function runViaAlaSQL(sql) {
@@ -59,7 +60,8 @@ async function runViaAlaSQL(sql) {
       results.push({
         sql: raw,
         status: "skipped",
-        message: "Metadata/constraint handled by diagram parser",
+        message:
+          "Metadata/trigger disimpan (butuh backend Postgres/MySQL untuk eksekusi runtime)",
       });
       continue;
     }
@@ -104,21 +106,23 @@ async function runViaAlaSQL(sql) {
 }
 
 /**
- * Execute a MySQL script against the Docker MySQL 8 bridge (/api/mysql/exec)
- * when available, falling back to the in-browser AlaSQL sandbox if offline.
+ * Execute SQL via optional production Postgres API bridge (VITE_SQL_API_URL)
+ * or in-browser AlaSQL sandbox (zero Docker MySQL dependency).
  */
 export async function runMySQLSandbox(sql) {
-  try {
-    const res = await fetch("/api/mysql/exec", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sql }),
-    });
-    if (res.ok) {
-      return await res.json();
+  if (SQL_API_BASE) {
+    try {
+      const res = await fetch(`${SQL_API_BASE}/api/sql/exec`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sql }),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch {
+      // Fall back to AlaSQL if remote bridge is unavailable
     }
-  } catch {
-    // Bridge unavailable — fall through to AlaSQL
   }
 
   return runViaAlaSQL(sql);

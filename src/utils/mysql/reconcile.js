@@ -1,11 +1,13 @@
 import { nanoid } from "nanoid";
 import { defaultBlue } from "../../data/constants";
-import { arrangeTables } from "../arrangeTables";
+import { autoArrange } from "../autoArrange";
 import { fromMySQL } from "../importSQL/mysql";
 import { getTableWidth } from "../utils";
 
-const NEW_TABLE_GAP_X = 80;
-const NEW_TABLE_GAP_Y = 240;
+const NEW_TABLE_GAP_X = 120;
+const NEW_TABLE_GAP_Y = 260;
+const INITIAL_LAYOUT_OFFSET_X = 60;
+const INITIAL_LAYOUT_OFFSET_Y = 60;
 
 function sameList(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b)) return false;
@@ -155,13 +157,26 @@ function reconcileUniqueConstraints(parsedConstraints, baseConstraints) {
   });
 }
 
-function placeNewTables(tables) {
+function placeNewTables(tables, relationships) {
   const unplaced = tables.filter((table) => table.x === undefined);
   if (!unplaced.length) return;
 
   const placed = tables.filter((table) => table.x !== undefined);
   if (!placed.length) {
-    arrangeTables({ tables });
+    const positions = autoArrange(
+      tables,
+      relationships,
+      { showComments: false },
+      { direction: "LR" },
+    );
+    const posMap = new Map(positions.map((pos) => [pos.id, pos]));
+    tables.forEach((table) => {
+      const pos = posMap.get(table.id);
+      if (pos) {
+        table.x = Math.round(pos.x + INITIAL_LAYOUT_OFFSET_X);
+        table.y = Math.round(pos.y + INITIAL_LAYOUT_OFFSET_Y);
+      }
+    });
     return;
   }
 
@@ -327,16 +342,18 @@ export function reconcileMySQL(ast, base, database) {
     };
   });
 
-  placeNewTables(tables);
+  const relationships = reconcileRelationships(
+    parsed.relationships ?? [],
+    base?.relationships ?? [],
+    tableIdMap,
+    fieldIdMap,
+  );
+
+  placeNewTables(tables, relationships);
 
   return {
     tables,
-    relationships: reconcileRelationships(
-      parsed.relationships ?? [],
-      base?.relationships ?? [],
-      tableIdMap,
-      fieldIdMap,
-    ),
+    relationships,
     enums: base?.enums ?? [],
   };
 }
