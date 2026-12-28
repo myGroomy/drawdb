@@ -79,6 +79,39 @@ function avatarLabel(user) {
     .toUpperCase();
 }
 
+function getDiagramSvg() {
+  return typeof document !== "undefined"
+    ? document.getElementById("diagram")
+    : null;
+}
+
+function screenToWorld(clientX, clientY, target) {
+  const svg = getDiagramSvg();
+  if (!svg || !svg.contains(target)) return null;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const pt = svg.createSVGPoint();
+  pt.x = clientX;
+  pt.y = clientY;
+  const world = pt.matrixTransform(ctm.inverse());
+  return { wx: world.x, wy: world.y };
+}
+
+function projectToLocalStyle(point) {
+  if (typeof point.wx === "number" && typeof point.wy === "number") {
+    const svg = getDiagramSvg();
+    const ctm = svg?.getScreenCTM();
+    if (svg && ctm) {
+      const pt = svg.createSVGPoint();
+      pt.x = point.wx;
+      pt.y = point.wy;
+      const screen = pt.matrixTransform(ctm);
+      return { left: `${screen.x}px`, top: `${screen.y}px` };
+    }
+  }
+  return { left: `${point.rx * 100}%`, top: `${point.ry * 100}%` };
+}
+
 export default function RealtimeCursors({
   roomId: propRoomId,
   syncPayload,
@@ -239,6 +272,7 @@ export default function RealtimeCursors({
       lastSent = now;
       const w = window.innerWidth || 1;
       const h = window.innerHeight || 1;
+      const world = screenToWorld(e.clientX, e.clientY, e.target);
       channel.send({
         type: "broadcast",
         event: "cursor",
@@ -249,6 +283,7 @@ export default function RealtimeCursors({
           color: me.color,
           rx: e.clientX / w,
           ry: e.clientY / h,
+          ...(world || {}),
         },
       });
     };
@@ -256,6 +291,7 @@ export default function RealtimeCursors({
     const handlePointerDown = (e) => {
       const w = window.innerWidth || 1;
       const h = window.innerHeight || 1;
+      const world = screenToWorld(e.clientX, e.clientY, e.target);
       channel.send({
         type: "broadcast",
         event: "click",
@@ -266,6 +302,7 @@ export default function RealtimeCursors({
           color: me.color,
           rx: e.clientX / w,
           ry: e.clientY / h,
+          ...(world || {}),
           label: describeClickTarget(e.target),
         },
       });
@@ -459,10 +496,7 @@ export default function RealtimeCursors({
             <div
               key={click.rippleId}
               className="absolute -translate-x-1/2 -translate-y-1/2"
-              style={{
-                left: `${click.rx * 100}%`,
-                top: `${click.ry * 100}%`,
-              }}
+              style={projectToLocalStyle(click)}
             >
               <div
                 className="w-7 h-7 rounded-full border-2 cursor-click-ripple"
@@ -484,10 +518,7 @@ export default function RealtimeCursors({
             <div
               key={cursor.id}
               className="absolute transition-[left,top] duration-75 ease-out will-change-[left,top]"
-              style={{
-                left: `${cursor.rx * 100}%`,
-                top: `${cursor.ry * 100}%`,
-              }}
+              style={projectToLocalStyle(cursor)}
             >
               <svg
                 width="18"

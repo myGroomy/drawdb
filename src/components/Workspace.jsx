@@ -639,6 +639,8 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
   );
   const handleRemoteDiagramSync = useCallback(
     (payload) => {
+      // Clear stale IndexedDB optimistic-lock timestamp so local autosave succeeds
+      loadedLastModifiedRef.current = null;
       if (payload.database) setDatabase(payload.database);
       if (Array.isArray(payload.tables)) setTables(payload.tables);
       if (Array.isArray(payload.relationships)) {
