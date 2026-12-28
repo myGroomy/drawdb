@@ -3,6 +3,7 @@ import { checkSupabaseHealth } from "../../api/supabase";
 
 const SQL_API_BASE = import.meta.env.VITE_SQL_API_URL || "";
 const ALASQL_SCRIPT_URL = "/vendor/alasql.min.js";
+const SANDBOX_DB_ID = "drawdb_sandbox";
 
 let alaSqlLoadPromise = null;
 
@@ -42,29 +43,41 @@ function loadAlaSQL() {
  * cleanly inside the browser when no remote Postgres SQL API is configured.
  */
 function normalizeForSandbox(stmt) {
-  return stmt
-    .replace(/\bCOMMENT\s+'(?:''|[^'])*'/gi, "")
-    .replace(/\bCOMMENT\s+"(?:""|[^"])*"/gi, "")
+  let s = stmt
+    .replace(/--.*$/gm, "")
+    .replace(/#.*$/gm, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .trim();
+
+  if (!s || /^DELIMITER\b/i.test(s)) return "";
+  if (
+    /\bCREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)\b/i.test(
+      s,
+    )
+  ) {
+    return "";
+  }
+  if (/\bCREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(s)) return "";
+  if (
+    /\bALTER\s+TABLE\b[\s\S]*\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(?:FOREIGN\s+KEY|UNIQUE|INDEX|KEY)\b/i.test(
+      s,
+    )
+  ) {
+    return "";
+  }
+
+  s = s
+    .replace(/\bCOMMENT\s*=?\s*'(?:''|[^'])*'/gi, "")
+    .replace(/\bCOMMENT\s*=?\s*"(?:""|[^"])*"/gi, "")
     .replace(/\bENGINE\s*=\s*\w+/gi, "")
     .replace(/\bDEFAULT\s+CHARSET\s*=\s*\w+/gi, "")
     .replace(/\bCHARSET\s*=\s*\w+/gi, "")
     .replace(/\bCOLLATE\s*=\s*\w+/gi, "")
     .replace(/\bUNSIGNED\b/gi, "")
     .replace(/\bZEROFILL\b/gi, "")
+    .replace(/\bENUM\s*\([^)]*\)/gi, "VARCHAR(255)")
+    .replace(/\bSET\s*\([^)]*\)/gi, "VARCHAR(255)")
     .replace(/\bON\s+UPDATE\s+CURRENT_TIMESTAMP(?:\(\d*\))?/gi, "")
-    .replace(/\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[\s\S]*$/i, "")
-    .replace(
-      /\bCREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)\b[\s\S]*$/i,
-      "",
-    )
-    .replace(
-      /\bALTER\s+TABLE\b[\s\S]*\bADD\s+(?:CONSTRAINT\s+\S+\s+)?FOREIGN\s+KEY\b[\s\S]*$/i,
-      "",
-    )
-    .replace(
-      /\bALTER\s+TABLE\b[\s\S]*\bADD\s+(?:UNIQUE\s+)?(?:INDEX|KEY)\b[\s\S]*$/i,
-      "",
-    )
     .replace(
       /\bON\s+DELETE\s+(?:CASCADE|SET\s+NULL|RESTRICT|NO\s+ACTION)\b/gi,
       "",
@@ -72,8 +85,24 @@ function normalizeForSandbox(stmt) {
     .replace(
       /\bON\s+UPDATE\s+(?:CASCADE|SET\s+NULL|RESTRICT|NO\s+ACTION)\b/gi,
       "",
-    )
-    .trim();
+    );
+
+  if (/^\s*CREATE\s+TABLE\b/i.test(s)) {
+    const lines = s.split("\n").filter((line) => {
+      const t = line.trim();
+      if (!t || t === ",") return false;
+      if (/^(?:UNIQUE\s+)?(?:INDEX|KEY)\s+[`"]?\w+[`"]?\s*\(/i.test(t)) {
+        return false;
+      }
+      if (/^(?:CONSTRAINT\s+\S+\s+)?FOREIGN\s+KEY\b/i.test(t)) return false;
+      if (/^REFERENCES\b/i.test(t)) return false;
+      if (/^ON\s+(?:UPDATE|DELETE)\b/i.test(t)) return false;
+      return true;
+    });
+    s = lines.join("\n").replace(/,(\s*\))/g, "$1");
+  }
+
+  return s.trim();
 }
 
 export async function checkMySQLBridge() {
@@ -82,8 +111,8 @@ export async function checkMySQLBridge() {
 
 async function runViaAlaSQL(sql) {
   const alasql = await loadAlaSQL();
-  const dbId = `drawdb_sandbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const db = new alasql.Database(dbId);
+  const db =
+    alasql.databases?.[SANDBOX_DB_ID] || new alasql.Database(SANDBOX_DB_ID);
 
   const statements = splitStatements(sql ?? "");
   const results = [];

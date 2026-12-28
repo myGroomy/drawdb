@@ -78,9 +78,9 @@ function avatarLabel(user) {
     .toUpperCase();
 }
 
-export default function RealtimeCursors() {
+export default function RealtimeCursors({ roomId: propRoomId }) {
   const { id: diagramId } = useParams();
-  const roomId = diagramId || "shared-workspace";
+  const roomId = propRoomId || diagramId || "shared-workspace";
   const identityRef = useRef(null);
   if (!identityRef.current) {
     identityRef.current = getOrCreateIdentity();

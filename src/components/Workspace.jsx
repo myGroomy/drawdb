@@ -9,6 +9,7 @@ import {
 } from "react";
 import { v4 as uuidv4 } from "uuid";
 import ControlPanel from "./EditorHeader/ControlPanel";
+import RealtimeCursors from "./RealtimeCursors";
 import ExtensionsContext, { Slot } from "../context/ExtensionsContext";
 import Canvas from "./EditorCanvas/Canvas";
 import { CanvasContextProvider } from "../context/CanvasContext";
@@ -710,6 +711,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         </div>
         <Slot name="right-panel" />
       </div>
+      <RealtimeCursors roomId={gistId || loadedFromGistId || undefined} />
       <StartModal
         visible={showSelectDbModal}
         onStart={(database, option) => {
