@@ -21,6 +21,8 @@ export default function LayoutContextProvider({ children }) {
   const hideSidebarParam = searchParams.get(queryConfig.hideSidebar.key);
   const hideToolbarParam = searchParams.get(queryConfig.hideToolbar.key);
 
+  const isMobile = typeof window !== "undefined" && window.innerWidth <= 820;
+
   const [layout, setLayout] = useState({
     ...defaultLayout,
     header: queryConfig.hideHeader.isActive(hideHeaderParam)
@@ -28,7 +30,9 @@ export default function LayoutContextProvider({ children }) {
       : defaultLayout.header,
     sidebar: queryConfig.hideSidebar.isActive(hideSidebarParam)
       ? false
-      : defaultLayout.sidebar,
+      : isMobile
+        ? false
+        : defaultLayout.sidebar,
     toolbar: queryConfig.hideToolbar.isActive(hideToolbarParam)
       ? false
       : defaultLayout.toolbar,

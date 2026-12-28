@@ -125,9 +125,9 @@ export default memo(function SidePanel({ width, resize, setResize }) {
   const codeLanguage = layout.codeLanguage ?? "mysql";
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full md:w-[88vw] md:max-w-[420px]">
       <div
-        className={`flex flex-col h-full relative ${layout.dbmlEditor ? "" : "pt-2"}`}
+        className={`flex flex-col h-full relative md:!w-full ${layout.dbmlEditor ? "" : "pt-2"}`}
         style={{ width: `${width}px` }}
       >
         <div className="h-full flex-1 overflow-y-auto">
@@ -166,6 +166,16 @@ export default memo(function SidePanel({ width, resize, setResize }) {
                     Data
                   </button>
                 </div>
+                <button
+                  className="hidden md:inline-flex items-center justify-center w-6 h-6 rounded hover:bg-zinc-500/15 opacity-70 hover:opacity-100"
+                  onClick={() =>
+                    setLayout((prev) => ({ ...prev, sidebar: false }))
+                  }
+                  aria-label="Hide sidebar"
+                  title="Hide sidebar"
+                >
+                  <i className="bi bi-x-lg text-xs" />
+                </button>
               </div>
               <div className="flex-1 min-h-0">
                 {codeLanguage === "mysql" ? (
@@ -248,6 +258,14 @@ export default memo(function SidePanel({ width, resize, setResize }) {
               {t("code")}
             </button>
           </div>
+          <button
+            className="hidden md:inline-flex items-center justify-center ms-2 w-6 h-6 rounded hover:bg-zinc-500/15 opacity-70 hover:opacity-100"
+            onClick={() => setLayout((prev) => ({ ...prev, sidebar: false }))}
+            aria-label="Hide sidebar"
+            title="Hide sidebar"
+          >
+            <i className="bi bi-layout-sidebar-inset-reverse text-sm" />
+          </button>
         </div>
         {layout.issues && (
           <div className="mt-auto border-t-2 border-color shadow-inner">
@@ -256,7 +274,7 @@ export default memo(function SidePanel({ width, resize, setResize }) {
         )}
       </div>
       <div
-        className={`group relative h-full w-0.5 cursor-col-resize flex justify-center ${settings.mode === "dark" ? "bg-zinc-800" : "bg-zinc-100"}`}
+        className={`group relative h-full w-0.5 cursor-col-resize flex justify-center md:hidden ${settings.mode === "dark" ? "bg-zinc-800" : "bg-zinc-100"}`}
         onPointerDown={(e) => e.isPrimary && setResize(true)}
       >
         <div

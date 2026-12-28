@@ -632,9 +632,29 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         style={isRtl(i18n.language) ? { direction: "rtl" } : {}}
       >
         {layout.sidebar && (
-          <SidePanel resize={resize} setResize={setResize} width={width} />
+          <>
+            <div
+              className="hidden md:block fixed inset-0 bg-black/40 z-30"
+              onClick={() => setLayout((prev) => ({ ...prev, sidebar: false }))}
+              aria-hidden="true"
+            />
+            <div className="h-full shrink-0 md:fixed md:inset-y-0 md:left-0 md:z-40 md:max-w-[92vw] md:shadow-2xl bg-[var(--semi-color-bg-0)]">
+              <SidePanel resize={resize} setResize={setResize} width={width} />
+            </div>
+          </>
         )}
         <div className="relative flex-1 min-w-0 h-full overflow-hidden">
+          {!layout.sidebar && (
+            <button
+              className="hidden md:inline-flex items-center gap-1.5 fixed top-14 left-3 z-30 px-2.5 py-1.5 rounded-lg popover-theme border border-color shadow-md text-xs font-medium"
+              onClick={() => setLayout((prev) => ({ ...prev, sidebar: true }))}
+              aria-label="Show sidebar"
+              title="Show sidebar"
+            >
+              <i className="bi bi-layout-sidebar-inset text-sm" />
+              <span>Panel</span>
+            </button>
+          )}
           <CanvasContextProvider className="h-full w-full">
             <Canvas saveState={saveState} setSaveState={setSaveState} />
           </CanvasContextProvider>
