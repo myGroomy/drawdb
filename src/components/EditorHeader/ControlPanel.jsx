@@ -2148,11 +2148,11 @@ export default function ControlPanel({
       <div>
         {layout.header && (
           <div
-            className="flex justify-between items-center border-b border-color pb-2"
+            className="flex flex-wrap md:gap-2 justify-between items-center border-b border-color pb-2 md:px-2"
             style={isRtl(i18n.language) ? { direction: "rtl" } : {}}
           >
             {header()}
-            <div className="flex items-center gap-2 me-7">
+            <div className="flex items-center gap-2 me-7 md:me-0 shrink-0 ms-auto">
               <div id="collab-presence-slot" className="flex items-center" />
               <Slot name="header-actions-start" />
               {!isTemplate && (
@@ -2464,7 +2464,7 @@ export default function ControlPanel({
   function header() {
     return (
       <nav
-        className="flex justify-between pt-1 items-center whitespace-nowrap"
+        className="flex justify-between pt-1 items-center whitespace-nowrap min-w-0 max-w-full overflow-x-auto"
         style={isRtl(i18n.language) ? { direction: "rtl" } : {}}
       >
         <div className="flex justify-start items-center">
