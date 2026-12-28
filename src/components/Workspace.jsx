@@ -96,7 +96,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
   } = useDiagram();
   const { undoStack, redoStack, setUndoStack, setRedoStack } = useUndoRedo();
   const { t, i18n } = useTranslation();
-  let [searchParams, setSearchParams] = useSearchParams();
+  let [searchParams] = useSearchParams();
   const { id: routeDiagramId } = useParams();
   const loadedDiagramId = forcedDiagramId ?? routeDiagramId;
   const editorDiagramMatch = useMatch("/editor/diagrams/:id");
@@ -153,11 +153,6 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
 
   // Only include necessary dependencies for save
   const save = useCallback(async () => {
-    if (searchParams.has("shareId")) {
-      searchParams.delete("shareId");
-      setSearchParams(searchParams, { replace: true });
-    }
-
     if (cloudOnly && diagramSource !== "local") {
       const isNew =
         !loadedDiagramId || loadedDiagramId === "blank" || isTemplate;
@@ -287,8 +282,6 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     diagramSource,
     buildCloudPayload,
     extensions,
-    searchParams,
-    setSearchParams,
     isTemplate,
     isDiagram,
     loadedDiagramId,
@@ -462,7 +455,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
       setSqlHeader(template.sqlHeader ?? "");
     };
 
-    const loadFromGist = async (shareId, diagramId = null) => {
+    const loadFromGist = async (shareId) => {
       try {
         const { data } = await get(shareId);
         const parsed = JSON.parse(data.files[SHARE_FILENAME].content);
@@ -486,9 +479,6 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         setViews(parsed.views ?? []);
         setSqlHeader(parsed.sqlHeader ?? "");
         if (parsed.customTypes) mergeCustomTypes(parsed.customTypes);
-        if (diagramId) {
-          navigate(`/editor/diagrams/${diagramId}`, { replace: true });
-        }
       } catch (e) {
         console.log(e);
         setSaveState(State.FAILED_TO_LOAD);
@@ -501,7 +491,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         loadedFromGistId: shareId,
       });
       loadedLastModifiedRef.current = existingDiagram?.lastModified ?? null;
-      await loadFromGist(shareId, existingDiagram?.diagramId || null);
+      await loadFromGist(shareId);
       return;
     }
 
@@ -610,6 +600,13 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
   }, [load]);
 
   const sharedRoomId = gistId || loadedFromGistId || undefined;
+  useEffect(() => {
+    if (!sharedRoomId || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("shareId") === sharedRoomId) return;
+    url.searchParams.set("shareId", sharedRoomId);
+    window.history.replaceState({}, "", url.toString());
+  }, [sharedRoomId]);
   const syncPayload = useMemo(
     () => ({
       title,
