@@ -104,6 +104,25 @@ export default function RealtimeCursors({
   const [clicks, setClicks] = useState([]);
   const [onlineUsers, setOnlineUsers] = useState([]);
   const [headerSlot, setHeaderSlot] = useState(null);
+  const [showCursors, setShowCursors] = useState(() => {
+    try {
+      return localStorage.getItem("drawdb_show_cursors") !== "false";
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleCursors = () => {
+    setShowCursors((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("drawdb_show_cursors", String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setHeaderSlot(document.getElementById("collab-presence-slot"));
@@ -367,30 +386,51 @@ export default function RealtimeCursors({
   const extraCount = displayUsers.length - visibleUsers.length;
 
   const avatarStack = (
-    <div className="flex items-center -space-x-1.5 me-1 select-none">
-      {visibleUsers.map((user) => {
-        const isMe = user.id === me.id;
-        return (
-          <Tooltip
-            key={user.id}
-            content={`${user.name}${isMe ? " (You)" : ""}`}
-            position="bottom"
-          >
-            <div
-              className="w-7 h-7 rounded-full flex items-center justify-center text-sm font-semibold text-white ring-2 ring-white dark:ring-zinc-900 shadow-sm cursor-default"
-              style={{ backgroundColor: user.color }}
-              aria-label={user.name}
+    <div className="flex items-center gap-2 me-1 select-none">
+      <div className="flex items-center -space-x-1.5">
+        {visibleUsers.map((user) => {
+          const isMe = user.id === me.id;
+          return (
+            <Tooltip
+              key={user.id}
+              content={`${user.name}${isMe ? " (You)" : ""}`}
+              position="bottom"
             >
-              {avatarLabel(user)}
-            </div>
-          </Tooltip>
-        );
-      })}
-      {extraCount > 0 && (
-        <div className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 ring-2 ring-white dark:ring-zinc-900">
-          +{extraCount}
-        </div>
-      )}
+              <div
+                className="w-7 h-7 rounded-full flex items-center justify-center text-sm font-semibold text-white ring-2 ring-white dark:ring-zinc-900 shadow-sm cursor-default"
+                style={{ backgroundColor: user.color }}
+                aria-label={user.name}
+              >
+                {avatarLabel(user)}
+              </div>
+            </Tooltip>
+          );
+        })}
+        {extraCount > 0 && (
+          <div className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 ring-2 ring-white dark:ring-zinc-900">
+            +{extraCount}
+          </div>
+        )}
+      </div>
+      <Tooltip
+        content={showCursors ? "Sembunyikan kursor" : "Tampilkan kursor"}
+        position="bottom"
+      >
+        <button
+          onClick={toggleCursors}
+          className={`w-7 h-7 rounded-md inline-flex items-center justify-center border border-color transition-colors ${
+            showCursors
+              ? "bg-blue-500/15 text-blue-500"
+              : "opacity-60 hover:opacity-100"
+          }`}
+          aria-label={showCursors ? "Hide cursors" : "Show cursors"}
+          aria-pressed={showCursors}
+        >
+          <i
+            className={`bi ${showCursors ? "bi-cursor-fill" : "bi-cursor"} text-sm`}
+          />
+        </button>
+      </Tooltip>
     </div>
   );
 
@@ -398,67 +438,69 @@ export default function RealtimeCursors({
     <>
       {headerSlot && createPortal(avatarStack, headerSlot)}
 
-      {/* Remote click ripples */}
-      <div className="fixed inset-0 pointer-events-none z-[9997] overflow-hidden">
-        {clicks.map((click) => (
-          <div
-            key={click.rippleId}
-            className="absolute -translate-x-1/2 -translate-y-1/2"
-            style={{
-              left: `${click.rx * 100}%`,
-              top: `${click.ry * 100}%`,
-            }}
-          >
+      {/* Remote click ripples & mouse cursors */}
+      {showCursors && (
+        <div className="fixed inset-0 pointer-events-none z-[9997] overflow-hidden">
+          {clicks.map((click) => (
             <div
-              className="w-7 h-7 rounded-full border-2 cursor-click-ripple"
-              style={{ borderColor: click.color }}
-            />
-            {click.label && (
+              key={click.rippleId}
+              className="absolute -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: `${click.rx * 100}%`,
+                top: `${click.ry * 100}%`,
+              }}
+            >
               <div
-                className="mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium text-white whitespace-nowrap shadow-sm"
-                style={{ backgroundColor: click.color }}
-              >
-                {click.name}: {click.label}
-              </div>
-            )}
-          </div>
-        ))}
-
-        {/* Remote mouse cursors */}
-        {Object.values(cursors).map((cursor) => (
-          <div
-            key={cursor.id}
-            className="absolute transition-[left,top] duration-75 ease-out will-change-[left,top]"
-            style={{
-              left: `${cursor.rx * 100}%`,
-              top: `${cursor.ry * 100}%`,
-            }}
-          >
-            <svg
-              width="18"
-              height="20"
-              viewBox="0 0 18 20"
-              fill="none"
-              className="drop-shadow-sm"
-            >
-              <path
-                d="M1.5 1.5L16 9.5L9.2 11.2L6.8 18L1.5 1.5Z"
-                fill={cursor.color}
-                stroke="#ffffff"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
+                className="w-7 h-7 rounded-full border-2 cursor-click-ripple"
+                style={{ borderColor: click.color }}
               />
-            </svg>
-            <div
-              className="ms-3 -mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white whitespace-nowrap shadow-sm"
-              style={{ backgroundColor: cursor.color }}
-            >
-              {cursor.emoji ? `${cursor.emoji} ` : ""}
-              {cursor.name}
+              {click.label && (
+                <div
+                  className="mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium text-white whitespace-nowrap shadow-sm"
+                  style={{ backgroundColor: click.color }}
+                >
+                  {click.name}: {click.label}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+
+          {/* Remote mouse cursors */}
+          {Object.values(cursors).map((cursor) => (
+            <div
+              key={cursor.id}
+              className="absolute transition-[left,top] duration-75 ease-out will-change-[left,top]"
+              style={{
+                left: `${cursor.rx * 100}%`,
+                top: `${cursor.ry * 100}%`,
+              }}
+            >
+              <svg
+                width="18"
+                height="20"
+                viewBox="0 0 18 20"
+                fill="none"
+                className="drop-shadow-sm"
+              >
+                <path
+                  d="M1.5 1.5L16 9.5L9.2 11.2L6.8 18L1.5 1.5Z"
+                  fill={cursor.color}
+                  stroke="#ffffff"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <div
+                className="ms-3 -mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white whitespace-nowrap shadow-sm"
+                style={{ backgroundColor: cursor.color }}
+              >
+                {cursor.emoji ? `${cursor.emoji} ` : ""}
+                {cursor.name}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </>
   );
 }
