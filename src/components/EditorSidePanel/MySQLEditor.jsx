@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Banner, Button } from "@douyinfe/semi-ui";
 import {
   IconClose,
@@ -21,6 +21,7 @@ import {
   emitActivitySequence,
   parseTriggerGraph,
 } from "../../utils/mysql/activity";
+import { IdContext } from "../Workspace";
 import CodeEditor from "../CodeEditor";
 
 const APPLY_DELAY_MS = 500;
@@ -81,6 +82,9 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
   const { layout } = useLayout();
   const { setUndoStack, setRedoStack } = useUndoRedo();
   const { t } = useTranslation();
+  const idContext = useContext(IdContext);
+  const sharedNonDdl = idContext?.nonDdlStatements;
+  const setSharedNonDdl = idContext?.setNonDdlStatements;
 
   const { tables, relationships, database } = diagram;
   const readOnly = layout.readOnly;
@@ -131,7 +135,7 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
   const baseRef = useRef(null);
   const printedRef = useRef(null);
   const reportedRef = useRef([]);
-  const nonDdlRef = useRef([]);
+  const nonDdlRef = useRef(Array.isArray(sharedNonDdl) ? sharedNonDdl : []);
   const initialValueRef = useRef(null);
 
   if (initialValueRef.current === null) {
@@ -190,6 +194,7 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     }
 
     nonDdlRef.current = nonDdlStatements;
+    setSharedNonDdl?.(nonDdlStatements);
 
     if (plan.length) {
       const live = liveRef.current;
@@ -216,7 +221,7 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     printedRef.current = draft;
     draftRef.current = null;
     reportProblems([]);
-  }, [reportProblems, setRedoStack, setUndoStack, t]);
+  }, [reportProblems, setRedoStack, setSharedNonDdl, setUndoStack, t]);
 
   const applyDraftRef = useRef(applyDraft);
   applyDraftRef.current = applyDraft;
@@ -238,13 +243,16 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
   );
 
   useEffect(() => {
+    if (Array.isArray(sharedNonDdl)) {
+      nonDdlRef.current = sharedNonDdl;
+    }
     const generated = generateMySQL(liveRef.current, nonDdlRef.current);
     if (generated === printedRef.current) return;
 
     if (focused || draftRef.current !== null) return;
 
     reprint(generated);
-  }, [database, tables, relationships, enums, focused, reprint]);
+  }, [database, tables, relationships, enums, sharedNonDdl, focused, reprint]);
 
   useEffect(
     () => () => {

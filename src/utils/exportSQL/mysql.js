@@ -17,8 +17,9 @@ function parseType(field) {
   }
 
   if (
-    dbToTypes[DB.MYSQL][field.type].isSized ||
-    dbToTypes[DB.MYSQL][field.type].hasPrecision
+    dbToTypes[DB.MYSQL][field.type]?.isSized ||
+    dbToTypes[DB.MYSQL][field.type]?.hasPrecision ||
+    (field.size && field.size !== "")
   ) {
     res += `${field.size && field.size !== "" ? "(" + field.size + ")" : ""}`;
   }
@@ -45,7 +46,7 @@ function tablesToMySQL(diagram) {
                   : ""
               }${
                 field.check === "" ||
-                !dbToTypes[diagram.database][field.type].hasCheck
+                !dbToTypes[diagram.database]?.[field.type]?.hasCheck
                   ? ""
                   : ` CHECK(${field.check})`
               }${field.comment ? ` COMMENT '${escapeQuotes(field.comment)}'` : ""}`,
@@ -85,7 +86,9 @@ function tablesToMySQL(diagram) {
         .map((c) => `\`${c}\``)
         .join(", ")}) REFERENCES \`${endName}\`(${endColumns
         .map((c) => `\`${c}\``)
-        .join(", ")})\nON UPDATE ${r.updateConstraint.toUpperCase()} ON DELETE ${r.deleteConstraint.toUpperCase()};`;
+        .join(
+          ", ",
+        )})\nON UPDATE ${r.updateConstraint.toUpperCase()} ON DELETE ${r.deleteConstraint.toUpperCase()};`;
     })
     .join("\n")}`;
 }

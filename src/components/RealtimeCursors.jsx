@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { Tooltip } from "@douyinfe/semi-ui";
+import { patch, SHARE_FILENAME } from "../api/gists";
 import { supabase } from "../api/supabase";
 
 const ANONYMOUS_ANIMALS = [
@@ -78,9 +79,19 @@ function avatarLabel(user) {
     .toUpperCase();
 }
 
-export default function RealtimeCursors({ roomId: propRoomId }) {
+export default function RealtimeCursors({
+  roomId: propRoomId,
+  syncPayload,
+  onRemoteDiagramSync,
+}) {
   const { id: diagramId } = useParams();
+  const isSharedRoom = Boolean(propRoomId);
   const roomId = propRoomId || diagramId || "shared-workspace";
+  const channelRef = useRef(null);
+  const lastSyncHashRef = useRef("");
+  const syncTimerRef = useRef(null);
+  const onRemoteRef = useRef(onRemoteDiagramSync);
+  onRemoteRef.current = onRemoteDiagramSync;
   const identityRef = useRef(null);
   if (!identityRef.current) {
     identityRef.current = getOrCreateIdentity();
@@ -136,6 +147,21 @@ export default function RealtimeCursors({ roomId: propRoomId }) {
         setClicks((prev) => prev.filter((c) => c.rippleId !== rippleId));
       }, 950);
     });
+
+    channel.on("broadcast", { event: "diagram-sync" }, ({ payload }) => {
+      if (!payload || payload.senderId === me.id) return;
+      const hash = JSON.stringify({
+        database: payload.database,
+        tables: payload.tables,
+        relationships: payload.relationships,
+        nonDdlStatements: payload.nonDdlStatements,
+      });
+      if (hash === lastSyncHashRef.current) return;
+      lastSyncHashRef.current = hash;
+      onRemoteRef.current?.(payload);
+    });
+
+    channelRef.current = channel;
 
     channel.subscribe(async (status) => {
       if (status === "SUBSCRIBED") {
@@ -210,11 +236,46 @@ export default function RealtimeCursors({ roomId: propRoomId }) {
 
     return () => {
       clearInterval(pruneInterval);
+      clearTimeout(syncTimerRef.current);
+      channelRef.current = null;
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerdown", handlePointerDown);
       supabase.removeChannel(channel);
     };
   }, [roomId, me]);
+
+  useEffect(() => {
+    if (!supabase || !isSharedRoom || !syncPayload) return undefined;
+    const contentObj = {
+      database: syncPayload.database,
+      tables: syncPayload.tables,
+      relationships: syncPayload.relationships,
+      nonDdlStatements: syncPayload.nonDdlStatements ?? [],
+    };
+    const hash = JSON.stringify(contentObj);
+    if (!lastSyncHashRef.current) {
+      lastSyncHashRef.current = hash;
+      return undefined;
+    }
+    if (hash === lastSyncHashRef.current) return undefined;
+
+    clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      lastSyncHashRef.current = hash;
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "diagram-sync",
+        payload: { ...contentObj, senderId: me.id },
+      });
+      patch(
+        propRoomId,
+        SHARE_FILENAME,
+        JSON.stringify({ ...syncPayload, ...contentObj }),
+      ).catch(() => {});
+    }, 400);
+
+    return () => clearTimeout(syncTimerRef.current);
+  }, [isSharedRoom, propRoomId, syncPayload, me.id]);
 
   if (!supabase) return null;
 

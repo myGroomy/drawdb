@@ -56,6 +56,7 @@ const SIDEPANEL_MIN_WIDTH = 374;
 
 export default function WorkSpace({ forcedDiagramId } = {}) {
   const [gistId, setGistId] = useState("");
+  const [nonDdlStatements, setNonDdlStatements] = useState([]);
   const [version, setVersion] = useState("");
   const [loadedFromGistId, setLoadedFromGistId] = useState("");
   const [title, setTitle] = useState("Untitled Diagram");
@@ -474,6 +475,9 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         setTitle(parsed.title);
         setTables(parsed.tables);
         setRelationships(parsed.relationships);
+        setNonDdlStatements(
+          Array.isArray(parsed.nonDdlStatements) ? parsed.nonDdlStatements : [],
+        );
         setNotes(parsed.notes);
         setAreas(parsed.subjectAreas);
         setTransform(parsed.transform);
@@ -605,9 +609,63 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
     load();
   }, [load]);
 
+  const sharedRoomId = gistId || loadedFromGistId || undefined;
+  const syncPayload = useMemo(
+    () => ({
+      title,
+      tables,
+      relationships,
+      notes,
+      subjectAreas: areas,
+      views,
+      database,
+      nonDdlStatements,
+      ...(sqlHeader && { sqlHeader }),
+      ...(databases[database]?.hasTypes && { types }),
+      ...(databases[database]?.hasEnums && { enums }),
+      transform,
+    }),
+    [
+      title,
+      tables,
+      relationships,
+      notes,
+      areas,
+      views,
+      database,
+      nonDdlStatements,
+      sqlHeader,
+      types,
+      enums,
+      transform,
+    ],
+  );
+  const handleRemoteDiagramSync = useCallback(
+    (payload) => {
+      if (payload.database) setDatabase(payload.database);
+      if (Array.isArray(payload.tables)) setTables(payload.tables);
+      if (Array.isArray(payload.relationships)) {
+        setRelationships(payload.relationships);
+      }
+      if (Array.isArray(payload.nonDdlStatements)) {
+        setNonDdlStatements(payload.nonDdlStatements);
+      }
+    },
+    [setDatabase, setTables, setRelationships],
+  );
+
   return (
     <div className="h-full flex flex-col overflow-hidden theme">
-      <IdContext.Provider value={{ gistId, setGistId, version, setVersion }}>
+      <IdContext.Provider
+        value={{
+          gistId,
+          setGistId,
+          version,
+          setVersion,
+          nonDdlStatements,
+          setNonDdlStatements,
+        }}
+      >
         <ControlPanel
           title={title}
           setTitle={setTitle}
@@ -619,99 +677,111 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
           onBackToStart={() => setShowSelectDbModal(true)}
           onMoveToCloud={onMoveToCloud}
         />
-      </IdContext.Provider>
-      <div
-        className="flex h-full overflow-y-auto"
-        onPointerUp={(e) => e.isPrimary && setResize(false)}
-        onPointerLeave={(e) => e.isPrimary && setResize(false)}
-        onPointerMove={(e) => e.isPrimary && handleResize(e)}
-        onPointerDown={(e) => {
-          // Required for onPointerLeave to trigger when a touch pointer leaves
-          // https://stackoverflow.com/a/70976017/1137077
-          e.target.releasePointerCapture(e.pointerId);
-        }}
-        style={isRtl(i18n.language) ? { direction: "rtl" } : {}}
-      >
-        {layout.sidebar && (
-          <>
-            <div
-              className="hidden md:block fixed inset-0 bg-black/40 z-30"
-              onClick={() => setLayout((prev) => ({ ...prev, sidebar: false }))}
-              aria-hidden="true"
-            />
-            <div className="h-full shrink-0 md:fixed md:inset-y-0 md:left-0 md:z-40 md:max-w-[92vw] md:shadow-2xl bg-[var(--semi-color-bg-0)]">
-              <SidePanel resize={resize} setResize={setResize} width={width} />
-            </div>
-          </>
-        )}
-        <div className="relative flex-1 min-w-0 h-full overflow-hidden">
-          {!layout.sidebar && (
-            <button
-              className="hidden md:inline-flex items-center gap-1.5 fixed top-14 left-3 z-30 px-2.5 py-1.5 rounded-lg popover-theme border border-color shadow-md text-xs font-medium"
-              onClick={() => setLayout((prev) => ({ ...prev, sidebar: true }))}
-              aria-label="Show sidebar"
-              title="Show sidebar"
-            >
-              <i className="bi bi-layout-sidebar-inset text-sm" />
-              <span>Panel</span>
-            </button>
+        <div
+          className="flex h-full overflow-y-auto"
+          onPointerUp={(e) => e.isPrimary && setResize(false)}
+          onPointerLeave={(e) => e.isPrimary && setResize(false)}
+          onPointerMove={(e) => e.isPrimary && handleResize(e)}
+          onPointerDown={(e) => {
+            // Required for onPointerLeave to trigger when a touch pointer leaves
+            // https://stackoverflow.com/a/70976017/1137077
+            e.target.releasePointerCapture(e.pointerId);
+          }}
+          style={isRtl(i18n.language) ? { direction: "rtl" } : {}}
+        >
+          {layout.sidebar && (
+            <>
+              <div
+                className="hidden md:block fixed inset-0 bg-black/40 z-30"
+                onClick={() =>
+                  setLayout((prev) => ({ ...prev, sidebar: false }))
+                }
+                aria-hidden="true"
+              />
+              <div className="h-full shrink-0 md:fixed md:inset-y-0 md:left-0 md:z-40 md:max-w-[92vw] md:shadow-2xl bg-[var(--semi-color-bg-0)]">
+                <SidePanel
+                  resize={resize}
+                  setResize={setResize}
+                  width={width}
+                />
+              </div>
+            </>
           )}
-          <CanvasContextProvider className="h-full w-full">
-            <Canvas saveState={saveState} setSaveState={setSaveState} />
-          </CanvasContextProvider>
-          <Slot name="canvas-overlay" />
-          {layout.toolbar && (
-            <div
-              ref={setToolbarContainer}
-              className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20"
-            />
-          )}
-          {version && (
-            <div className="absolute right-8 top-2 space-x-2">
-              <Button
-                icon={<i className="fa-solid fa-rotate-right mt-0.5"></i>}
-                onClick={() => setShowRestoreModal(true)}
+          <div className="relative flex-1 min-w-0 h-full overflow-hidden">
+            {!layout.sidebar && (
+              <button
+                className="hidden md:inline-flex items-center gap-1.5 fixed top-14 left-3 z-30 px-2.5 py-1.5 rounded-lg popover-theme border border-color shadow-md text-xs font-medium"
+                onClick={() =>
+                  setLayout((prev) => ({ ...prev, sidebar: true }))
+                }
+                aria-label="Show sidebar"
+                title="Show sidebar"
               >
-                {t("restore_version")}
-              </Button>
-              <Button
-                type="tertiary"
-                onClick={returnToCurrentDiagram}
-                icon={<i className="bi bi-arrow-return-right mt-1"></i>}
-              >
-                {t("return_to_current")}
-              </Button>
-            </div>
-          )}
-          {typeof onMoveToCloud === "function" &&
-            !dismissedBanners.has(`move:${loadedDiagramId}`) && (
-              <div className="pointer-events-none absolute inset-x-0 top-3 z-50 flex justify-center">
-                <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-blue-300 bg-blue-50 px-5 py-1.5 shadow-md dark:border-sky-900/50 dark:bg-sky-900/30">
-                  <i className="bi bi-hdd" />
-                  <span className="text-sm">{t("move_to_cloud_prompt")}</span>
-                  <Button size="small" theme="solid" onClick={onMoveToCloud}>
-                    {t("move")}
-                  </Button>
-                  <Button
-                    size="small"
-                    theme="borderless"
-                    type="tertiary"
-                    aria-label={t("dismiss")}
-                    icon={<i className="bi bi-x-lg" />}
-                    onClick={dismissMoveToCloud}
-                  />
-                </div>
+                <i className="bi bi-layout-sidebar-inset text-sm" />
+                <span>Panel</span>
+              </button>
+            )}
+            <CanvasContextProvider className="h-full w-full">
+              <Canvas saveState={saveState} setSaveState={setSaveState} />
+            </CanvasContextProvider>
+            <Slot name="canvas-overlay" />
+            {layout.toolbar && (
+              <div
+                ref={setToolbarContainer}
+                className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20"
+              />
+            )}
+            {version && (
+              <div className="absolute right-8 top-2 space-x-2">
+                <Button
+                  icon={<i className="fa-solid fa-rotate-right mt-0.5"></i>}
+                  onClick={() => setShowRestoreModal(true)}
+                >
+                  {t("restore_version")}
+                </Button>
+                <Button
+                  type="tertiary"
+                  onClick={returnToCurrentDiagram}
+                  icon={<i className="bi bi-arrow-return-right mt-1"></i>}
+                >
+                  {t("return_to_current")}
+                </Button>
               </div>
             )}
-          {!(layout.sidebar || layout.toolbar || layout.header) && (
-            <div className="fixed right-5 bottom-4">
-              <FloatingControls />
-            </div>
-          )}
+            {typeof onMoveToCloud === "function" &&
+              !dismissedBanners.has(`move:${loadedDiagramId}`) && (
+                <div className="pointer-events-none absolute inset-x-0 top-3 z-50 flex justify-center">
+                  <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-blue-300 bg-blue-50 px-5 py-1.5 shadow-md dark:border-sky-900/50 dark:bg-sky-900/30">
+                    <i className="bi bi-hdd" />
+                    <span className="text-sm">{t("move_to_cloud_prompt")}</span>
+                    <Button size="small" theme="solid" onClick={onMoveToCloud}>
+                      {t("move")}
+                    </Button>
+                    <Button
+                      size="small"
+                      theme="borderless"
+                      type="tertiary"
+                      aria-label={t("dismiss")}
+                      icon={<i className="bi bi-x-lg" />}
+                      onClick={dismissMoveToCloud}
+                    />
+                  </div>
+                </div>
+              )}
+            {!(layout.sidebar || layout.toolbar || layout.header) && (
+              <div className="fixed right-5 bottom-4">
+                <FloatingControls />
+              </div>
+            )}
+          </div>
+          <Slot name="right-panel" />
         </div>
-        <Slot name="right-panel" />
-      </div>
-      <RealtimeCursors roomId={gistId || loadedFromGistId || undefined} />
+      </IdContext.Provider>
+      <RealtimeCursors
+        roomId={sharedRoomId}
+        syncPayload={syncPayload}
+        onRemoteDiagramSync={handleRemoteDiagramSync}
+      />
       <StartModal
         visible={showSelectDbModal}
         onStart={(database, option) => {
