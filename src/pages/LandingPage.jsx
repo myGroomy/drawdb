@@ -9,7 +9,6 @@ import sqlite_icon from "../assets/sqlite.png";
 import mariadb_icon from "../assets/mariadb.png";
 import oraclesql_icon from "../assets/oraclesql.png";
 import sql_server_icon from "../assets/sql-server.png";
-import discord from "../assets/discord.png";
 import github from "../assets/github.png";
 import screenshot from "../assets/screenshot.png";
 import FadeIn from "../animations/FadeIn";
@@ -26,13 +25,19 @@ function shortenNumber(number) {
 }
 
 export default function LandingPage() {
-  const [stats, setStats] = useState({ stars: 18000, forks: 1200 });
+  const [stats, setStats] = useState({ stars: 0, forks: 0 });
 
   useEffect(() => {
     const fetchStats = async () => {
       await axios
-        .get("https://api.github-star-counter.workers.dev/user/drawdb-io")
-        .then((res) => setStats(res.data));
+        .get("https://api.github.com/repos/myGroomy/drawdb")
+        .then((res) =>
+          setStats({
+            stars: res.data.stargazers_count ?? 0,
+            forks: res.data.forks_count ?? 0,
+          }),
+        )
+        .catch(() => {});
     };
 
     document.body.setAttribute("theme-mode", "light");
@@ -241,46 +246,6 @@ export default function LandingPage() {
                 <div className="text-lg text-white font-bold">
                   See the source
                 </div>
-              </div>
-            </a>
-            <a
-              className="inline-block"
-              href={socials.discord}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <div className="bg-[#5865f2] hover:opacity-90 transition-all duration-300 flex items-center gap-4 px-8 py-4 rounded-lg">
-                <img src={discord} className="h-8" />
-                <div className="text-lg text-white font-bold">
-                  Join us on Discord
-                </div>
-              </div>
-            </a>
-            <a
-              className="inline-block"
-              href={socials.twitter}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <div className="text-white bg-zinc-800 hover:opacity-90 transition-all duration-300 flex items-center gap-4 px-12 py-4 rounded-lg">
-                <i className="text-2xl bi bi-twitter-x" />
-                <div className="text-lg  font-bold">Follow us on X</div>
-              </div>
-            </a>
-          </div>
-          <div className="px-30 md:px-8 text-center mt-4">
-            <a
-              className="w-full"
-              href={socials.sponsor}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <div className="bg-white border-2 border-rose-400 hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-4 px-12 py-3 rounded-full">
-                <div className="relative text-2xl mt-1">
-                  <i className="fa-solid fa-heart text-rose-300" />
-                  <i className="absolute top-0.5 left-0 fa-regular fa-heart text-rose-400" />
-                </div>
-                <div className="text-xl font-semibold">Support us</div>
               </div>
             </a>
           </div>
