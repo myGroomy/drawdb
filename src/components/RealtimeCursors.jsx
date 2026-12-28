@@ -393,16 +393,30 @@ export default function RealtimeCursors({
           return (
             <Tooltip
               key={user.id}
-              content={`${user.name}${isMe ? " (You)" : ""}`}
+              content={`${user.name}${isMe ? " (You)" : " · Klik untuk spotlight"}`}
               position="bottom"
             >
-              <div
-                className="w-7 h-7 rounded-full flex items-center justify-center text-sm font-semibold text-white ring-2 ring-white dark:ring-zinc-900 shadow-sm cursor-default"
+              <button
+                type="button"
+                onClick={() => {
+                  if (isMe) return;
+                  if (!showCursors) setShowCursors(true);
+                  window.dispatchEvent(
+                    new CustomEvent("drawdb:spotlight-user", {
+                      detail: { userId: user.id },
+                    }),
+                  );
+                }}
+                className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-semibold text-white ring-2 ring-white dark:ring-zinc-900 shadow-sm ${
+                  isMe
+                    ? "cursor-default"
+                    : "cursor-pointer hover:scale-105 transition-transform"
+                }`}
                 style={{ backgroundColor: user.color }}
                 aria-label={user.name}
               >
                 {avatarLabel(user)}
-              </div>
+              </button>
             </Tooltip>
           );
         })}

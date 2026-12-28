@@ -276,6 +276,11 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       if (!editor || !monaco) return;
 
       const cutoff = Date.now() - 8000;
+      const visibleRanges = editor.getVisibleRanges();
+      const isLineVisible = (startLine, endLine) =>
+        visibleRanges.some(
+          (r) => endLine >= r.startLineNumber && startLine <= r.endLineNumber,
+        );
       const next = {};
       const decorations = [];
 
@@ -286,6 +291,8 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
         next[userId] = item;
         const sel = item.selection;
         if (!sel) continue;
+        // Hide decorations outside the viewer's scrolled viewport
+        if (!isLineVisible(sel.startLineNumber, sel.endLineNumber)) continue;
 
         const isEmpty =
           sel.startLineNumber === sel.endLineNumber &&
@@ -351,11 +358,22 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       renderRemoteSelections();
     };
 
+    const handleSpotlightUser = (e) => {
+      const targetId = e.detail?.userId;
+      const editor = editorRef.current;
+      const item = targetId && remoteSelectionsRef.current[targetId];
+      if (!editor || !item?.selection) return;
+      editor.revealLineInCenter(item.selection.startLineNumber);
+      renderRemoteSelections();
+    };
+
     window.addEventListener("drawdb:remote-code-edit", handleRemoteCodeEdit);
     window.addEventListener(
       "drawdb:remote-code-selection",
       handleRemoteCodeSelection,
     );
+    window.addEventListener("drawdb:spotlight-user", handleSpotlightUser);
+    window.addEventListener("drawdb:editor-scrolled", renderRemoteSelections);
     const pruneTimer = setInterval(renderRemoteSelections, 2000);
 
     return () => {
@@ -367,6 +385,11 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       window.removeEventListener(
         "drawdb:remote-code-selection",
         handleRemoteCodeSelection,
+      );
+      window.removeEventListener("drawdb:spotlight-user", handleSpotlightUser);
+      window.removeEventListener(
+        "drawdb:editor-scrolled",
+        renderRemoteSelections,
       );
     };
   }, [onSqlChange]);
@@ -411,6 +434,9 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     editor.onDidBlurEditorText(() => {
       setFocused(false);
       applyDraftRef.current();
+    });
+    editor.onDidScrollChange(() => {
+      window.dispatchEvent(new CustomEvent("drawdb:editor-scrolled"));
     });
     editor.onDidChangeCursorSelection((e) => {
       const now = Date.now();
