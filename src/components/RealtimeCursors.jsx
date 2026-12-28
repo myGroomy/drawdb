@@ -90,6 +90,8 @@ export default function RealtimeCursors({
   const channelRef = useRef(null);
   const lastSyncHashRef = useRef("");
   const syncTimerRef = useRef(null);
+  const syncPayloadRef = useRef(syncPayload);
+  syncPayloadRef.current = syncPayload;
   const onRemoteRef = useRef(onRemoteDiagramSync);
   onRemoteRef.current = onRemoteDiagramSync;
   const identityRef = useRef(null);
@@ -161,6 +163,23 @@ export default function RealtimeCursors({
       onRemoteRef.current?.(payload);
     });
 
+    channel.on("broadcast", { event: "sync-request" }, ({ payload }) => {
+      if (!payload || payload.senderId === me.id) return;
+      const cur = syncPayloadRef.current;
+      if (!cur || !Array.isArray(cur.tables) || cur.tables.length === 0) return;
+      channel.send({
+        type: "broadcast",
+        event: "diagram-sync",
+        payload: {
+          database: cur.database,
+          tables: cur.tables,
+          relationships: cur.relationships,
+          nonDdlStatements: cur.nonDdlStatements ?? [],
+          senderId: me.id,
+        },
+      });
+    });
+
     channelRef.current = channel;
 
     channel.subscribe(async (status) => {
@@ -171,6 +190,11 @@ export default function RealtimeCursors({
           emoji: me.emoji,
           color: me.color,
           joinedAt: Date.now(),
+        });
+        channel.send({
+          type: "broadcast",
+          event: "sync-request",
+          payload: { senderId: me.id },
         });
       }
     });
@@ -255,6 +279,13 @@ export default function RealtimeCursors({
     const hash = JSON.stringify(contentObj);
     if (!lastSyncHashRef.current) {
       lastSyncHashRef.current = hash;
+      if (Array.isArray(contentObj.tables) && contentObj.tables.length > 0) {
+        channelRef.current?.send({
+          type: "broadcast",
+          event: "diagram-sync",
+          payload: { ...contentObj, senderId: me.id },
+        });
+      }
       return undefined;
     }
     if (hash === lastSyncHashRef.current) return undefined;
