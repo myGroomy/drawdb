@@ -47,9 +47,28 @@ export async function checkMySQLBridge() {
 }
 
 async function runViaAlaSQL(sql) {
-  const { default: alasql } = await import("alasql");
+  const mod = await import("alasql");
+  const alasql =
+    typeof mod?.default === "function"
+      ? mod.default
+      : typeof mod?.alasql === "function"
+        ? mod.alasql
+        : typeof window !== "undefined" && typeof window.alasql === "function"
+          ? window.alasql
+          : mod?.default ?? mod;
+
   const dbId = `drawdb_sandbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const db = new alasql.Database(dbId);
+  let execFn;
+  if (typeof alasql?.Database === "function") {
+    const db = new alasql.Database(dbId);
+    execFn = (query) => db.exec(query);
+  } else if (typeof alasql?.exec === "function") {
+    execFn = (query) => alasql.exec(query);
+  } else if (typeof alasql === "function") {
+    execFn = (query) => alasql(query);
+  } else {
+    throw new Error("AlaSQL engine failed to load in browser");
+  }
 
   const statements = splitStatements(sql ?? "");
   const results = [];
@@ -68,7 +87,7 @@ async function runViaAlaSQL(sql) {
 
     const start = performance.now();
     try {
-      const output = db.exec(cleaned);
+      const output = execFn(cleaned);
       const durationMs = Math.round((performance.now() - start) * 100) / 100;
 
       if (Array.isArray(output)) {
