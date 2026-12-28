@@ -5,6 +5,7 @@ import { Button } from "@douyinfe/semi-ui";
 import { useTranslation } from "react-i18next";
 import { IconCopy, IconTick } from "@douyinfe/semi-icons";
 import { setUpDBML } from "./setUpDBML";
+import { setUpMySQL } from "./setUpMySQL";
 
 export default function CodeEditor({
   showCopyButton,
@@ -34,6 +35,7 @@ export default function CodeEditor({
   const handleEditorMount = (editor, monaco) => {
     editorRef.current = editor;
     setUpDBML(monaco, database);
+    setUpMySQL(monaco);
     if (formatOnMount) {
       setTimeout(() => {
         editor.getAction("editor.action.formatDocument")?.run();

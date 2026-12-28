@@ -27,6 +27,7 @@ import EnumsTab from "./EnumsTab/EnumsTab";
 import { isRtl } from "../../i18n/utils/rtl";
 import i18n from "../../i18n/i18n";
 import DBMLEditor from "./DBMLEditor";
+import MySQLEditor from "./MySQLEditor";
 import SqlHeaderTab from "./SqlHeaderTab";
 
 export default memo(function SidePanel({ width, resize, setResize }) {
@@ -40,7 +41,7 @@ export default memo(function SidePanel({ width, resize, setResize }) {
   const { enumsCount } = useEnums();
   const { viewsCount } = useViews();
   const { t } = useTranslation();
-  const [dbmlProblems, setDbmlProblems] = useState([]);
+  const [codeProblems, setCodeProblems] = useState([]);
 
   const tabList = useMemo(() => {
     const tabs = [
@@ -114,6 +115,13 @@ export default memo(function SidePanel({ width, resize, setResize }) {
     setLayout((prev) => ({ ...prev, dbmlEditor: value }));
   };
 
+  const setCodeLanguage = (value) => {
+    setCodeProblems([]);
+    setLayout((prev) => ({ ...prev, codeLanguage: value }));
+  };
+
+  const codeLanguage = layout.codeLanguage ?? "mysql";
+
   return (
     <div className="flex h-full">
       <div
@@ -122,7 +130,39 @@ export default memo(function SidePanel({ width, resize, setResize }) {
       >
         <div className="h-full flex-1 overflow-y-auto">
           {layout.dbmlEditor ? (
-            <DBMLEditor onProblemsChange={setDbmlProblems} />
+            <div className="flex flex-col h-full">
+              <div className="flex items-center justify-between px-3 py-1.5 border-b border-color shrink-0">
+                <div className="segmented-bg inline-flex items-center p-0.5 rounded-sm text-xs">
+                  <button
+                    className={`segmented-item px-2 py-0.5 rounded-sm transition-all ${
+                      codeLanguage === "mysql"
+                        ? "segmented-item-active font-medium shadow-sm"
+                        : "opacity-60 hover:opacity-100"
+                    }`}
+                    onClick={() => setCodeLanguage("mysql")}
+                  >
+                    MySQL
+                  </button>
+                  <button
+                    className={`segmented-item px-2 py-0.5 rounded-sm transition-all ${
+                      codeLanguage === "dbml"
+                        ? "segmented-item-active font-medium shadow-sm"
+                        : "opacity-60 hover:opacity-100"
+                    }`}
+                    onClick={() => setCodeLanguage("dbml")}
+                  >
+                    DBML
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 min-h-0">
+                {codeLanguage === "mysql" ? (
+                  <MySQLEditor onProblemsChange={setCodeProblems} />
+                ) : (
+                  <DBMLEditor onProblemsChange={setCodeProblems} />
+                )}
+              </div>
+            </div>
           ) : (
             <Tabs
               type="card"
@@ -194,7 +234,7 @@ export default memo(function SidePanel({ width, resize, setResize }) {
         </div>
         {layout.issues && (
           <div className="mt-auto border-t-2 border-color shadow-inner">
-            <Issues dbmlProblems={layout.dbmlEditor ? dbmlProblems : []} />
+            <Issues dbmlProblems={layout.dbmlEditor ? codeProblems : []} />
           </div>
         )}
       </div>

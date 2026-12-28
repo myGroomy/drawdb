@@ -10,6 +10,7 @@ const defaultLayout = {
   issues: true,
   toolbar: true,
   dbmlEditor: false,
+  codeLanguage: "mysql",
   readOnly: false,
 };
 

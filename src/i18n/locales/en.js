@@ -411,6 +411,12 @@ const en = {
     lock: "Lock",
     unlock: "Unlock",
     edit_dbml: "Edit DBML",
+    edit_mysql: "Edit MySQL",
+    mysql_editor_non_mysql_warning:
+      "This diagram is not set to MySQL. Syntax is parsed as MySQL, and unsupported types may map to generic types.",
+    mysql_sandbox_label: "In-browser SQL sandbox",
+    run_sql: "Run SQL",
+    sql_results: "SQL Results",
     dbml_problem: "Ln {{line}}, Col {{column}}: {{message}}",
     move_to_cloud_prompt:
       "This diagram is stored locally on your browser. Move it to the cloud?",
@@ -458,6 +464,7 @@ const en = {
     no_diagrams_match_filters: "No diagrams match your filters.",
     failed_to_load_short: "Failed to load",
     invalid_dbml: "Invalid DBML",
+    invalid_sql: "Invalid SQL",
     diagram_not_found: "Diagram not found.",
     diagram_changed_in_another_tab:
       "This diagram was changed in another tab. Reload it before saving.",
