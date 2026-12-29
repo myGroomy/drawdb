@@ -33,7 +33,8 @@ import { queryConfig } from "../../../utils/queryConfig";
 
 export default function Share({ title, setModal }) {
   const { t } = useTranslation();
-  const { gistId, setGistId, nonDdlStatements } = useContext(IdContext);
+  const { gistId, setGistId, nonDdlStatements, sqlSheets } =
+    useContext(IdContext);
   const [loading, setLoading] = useState(true);
   const { tables, relationships, database, sqlHeader } = useDiagram();
   const { notes } = useNotes();
@@ -91,6 +92,7 @@ export default function Share({ title, setModal }) {
       views: views,
       database: database,
       ...(nonDdlStatements?.length && { nonDdlStatements }),
+      ...(sqlSheets?.length && { sqlSheets }),
       ...(sqlHeader && { sqlHeader: sqlHeader }),
       ...(databases[database].hasTypes && { types: types }),
       ...(databases[database].hasEnums && { enums: enums }),
@@ -109,6 +111,7 @@ export default function Share({ title, setModal }) {
     views,
     sqlHeader,
     nonDdlStatements,
+    sqlSheets,
     transform,
   ]);
 

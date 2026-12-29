@@ -57,6 +57,7 @@ const SIDEPANEL_MIN_WIDTH = 374;
 export default function WorkSpace({ forcedDiagramId } = {}) {
   const [gistId, setGistId] = useState("");
   const [nonDdlStatements, setNonDdlStatements] = useState([]);
+  const [sqlSheets, setSqlSheets] = useState([]);
   const [version, setVersion] = useState("");
   const [loadedFromGistId, setLoadedFromGistId] = useState("");
   const [title, setTitle] = useState("Untitled Diagram");
@@ -471,6 +472,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
         setNonDdlStatements(
           Array.isArray(parsed.nonDdlStatements) ? parsed.nonDdlStatements : [],
         );
+        setSqlSheets(Array.isArray(parsed.sqlSheets) ? parsed.sqlSheets : []);
         setNotes(parsed.notes);
         setAreas(parsed.subjectAreas);
         setTransform(parsed.transform);
@@ -617,6 +619,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
       views,
       database,
       nonDdlStatements,
+      ...(sqlSheets.length > 0 && { sqlSheets }),
       ...(sqlHeader && { sqlHeader }),
       ...(databases[database]?.hasTypes && { types }),
       ...(databases[database]?.hasEnums && { enums }),
@@ -631,6 +634,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
       views,
       database,
       nonDdlStatements,
+      sqlSheets,
       sqlHeader,
       types,
       enums,
@@ -649,6 +653,9 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
       if (Array.isArray(payload.nonDdlStatements)) {
         setNonDdlStatements(payload.nonDdlStatements);
       }
+      if (Array.isArray(payload.sqlSheets) && payload.sqlSheets.length > 0) {
+        setSqlSheets(payload.sqlSheets);
+      }
     },
     [setDatabase, setTables, setRelationships],
   );
@@ -663,6 +670,8 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
           setVersion,
           nonDdlStatements,
           setNonDdlStatements,
+          sqlSheets,
+          setSqlSheets,
         }}
       >
         <ControlPanel

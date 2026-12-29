@@ -209,6 +209,7 @@ export default function RealtimeCursors({
         tables: payload.tables,
         relationships: payload.relationships,
         nonDdlStatements: payload.nonDdlStatements,
+        sqlSheets: payload.sqlSheets,
       });
       if (hash === lastSyncHashRef.current) return;
       lastSyncHashRef.current = hash;
@@ -227,6 +228,8 @@ export default function RealtimeCursors({
           tables: cur.tables,
           relationships: cur.relationships,
           nonDdlStatements: cur.nonDdlStatements ?? [],
+          ...(Array.isArray(cur.sqlSheets) &&
+            cur.sqlSheets.length > 0 && { sqlSheets: cur.sqlSheets }),
           senderId: me.id,
         },
       });
@@ -243,6 +246,20 @@ export default function RealtimeCursors({
       if (!payload || payload.id === me.id) return;
       window.dispatchEvent(
         new CustomEvent("drawdb:remote-code-selection", { detail: payload }),
+      );
+    });
+
+    channel.on("broadcast", { event: "sheet-edit" }, ({ payload }) => {
+      if (!payload || payload.id === me.id) return;
+      window.dispatchEvent(
+        new CustomEvent("drawdb:remote-sheet-edit", { detail: payload }),
+      );
+    });
+
+    channel.on("broadcast", { event: "sheet-meta" }, ({ payload }) => {
+      if (!payload || payload.id === me.id) return;
+      window.dispatchEvent(
+        new CustomEvent("drawdb:remote-sheet-meta", { detail: payload }),
       );
     });
 
@@ -334,7 +351,36 @@ export default function RealtimeCursors({
           name: me.name,
           emoji: me.emoji,
           color: me.color,
+          sheetId: e.detail.sheetId,
           selection: e.detail.selection,
+        },
+      });
+    };
+
+    const handleLocalSheetEdit = (e) => {
+      if (!e.detail?.sheetId || typeof e.detail.content !== "string") return;
+      channel.send({
+        type: "broadcast",
+        event: "sheet-edit",
+        payload: {
+          id: me.id,
+          name: me.name,
+          emoji: me.emoji,
+          color: me.color,
+          sheetId: e.detail.sheetId,
+          content: e.detail.content,
+        },
+      });
+    };
+
+    const handleLocalSheetMeta = (e) => {
+      if (!Array.isArray(e.detail?.sheets)) return;
+      channel.send({
+        type: "broadcast",
+        event: "sheet-meta",
+        payload: {
+          id: me.id,
+          sheets: e.detail.sheets,
         },
       });
     };
@@ -347,6 +393,8 @@ export default function RealtimeCursors({
     });
     window.addEventListener("drawdb:code-edit", handleLocalCodeEdit);
     window.addEventListener("drawdb:code-selection", handleLocalCodeSelection);
+    window.addEventListener("drawdb:sheet-edit", handleLocalSheetEdit);
+    window.addEventListener("drawdb:sheet-meta", handleLocalSheetMeta);
 
     const pruneInterval = setInterval(() => {
       const cutoff = Date.now() - CURSOR_IDLE_TIMEOUT_MS;
@@ -372,6 +420,8 @@ export default function RealtimeCursors({
         "drawdb:code-selection",
         handleLocalCodeSelection,
       );
+      window.removeEventListener("drawdb:sheet-edit", handleLocalSheetEdit);
+      window.removeEventListener("drawdb:sheet-meta", handleLocalSheetMeta);
       supabase.removeChannel(channel);
     };
   }, [roomId, me]);
@@ -383,6 +433,10 @@ export default function RealtimeCursors({
       tables: syncPayload.tables,
       relationships: syncPayload.relationships,
       nonDdlStatements: syncPayload.nonDdlStatements ?? [],
+      ...(Array.isArray(syncPayload.sqlSheets) &&
+        syncPayload.sqlSheets.length > 0 && {
+          sqlSheets: syncPayload.sqlSheets,
+        }),
     };
     const hash = JSON.stringify(contentObj);
     if (!lastSyncHashRef.current) {

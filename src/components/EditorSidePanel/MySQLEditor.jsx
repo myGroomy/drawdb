@@ -24,6 +24,7 @@ import {
 import { IdContext } from "../Workspace";
 import CodeEditor from "../CodeEditor";
 
+const DEFAULT_SHEET_ID = "sheet-main";
 const APPLY_DELAY_MS = 500;
 const MARKER_OWNER = "mysql";
 
@@ -85,6 +86,8 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
   const idContext = useContext(IdContext);
   const sharedNonDdl = idContext?.nonDdlStatements;
   const setSharedNonDdl = idContext?.setNonDdlStatements;
+  const sharedSheets = idContext?.sqlSheets;
+  const setSharedSheets = idContext?.setSqlSheets;
 
   const { tables, relationships, database } = diagram;
   const readOnly = layout.readOnly;
@@ -96,6 +99,11 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
   const [resultFilter, setResultFilter] = useState("tables");
   const [resultsExpanded, setResultsExpanded] = useState(false);
   const [engineInfo, setEngineInfo] = useState(null);
+  const [activeSheetId, setActiveSheetId] = useState(DEFAULT_SHEET_ID);
+  const [sheetUsers, setSheetUsers] = useState({});
+  const activeSheetIdRef = useRef(DEFAULT_SHEET_ID);
+  activeSheetIdRef.current = activeSheetId;
+  const sheetsRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -150,6 +158,63 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     printedRef.current = initialValueRef.current;
   }
 
+  if (!sheetsRef.current) {
+    sheetsRef.current =
+      Array.isArray(sharedSheets) && sharedSheets.length > 0
+        ? sharedSheets
+        : [
+            {
+              id: DEFAULT_SHEET_ID,
+              name: "main.sql",
+              content: initialValueRef.current,
+            },
+          ];
+  }
+  const [localSheets, setLocalSheets] = useState(sheetsRef.current);
+
+  const commitSheets = useCallback(
+    (nextSheets, broadcastMeta = false) => {
+      sheetsRef.current = nextSheets;
+      setLocalSheets(nextSheets);
+      setSharedSheets?.(nextSheets);
+      if (broadcastMeta) {
+        window.dispatchEvent(
+          new CustomEvent("drawdb:sheet-meta", {
+            detail: { sheets: nextSheets },
+          }),
+        );
+      }
+    },
+    [setSharedSheets],
+  );
+
+  // Sync incoming sharedSheets from Supabase / Realtime diagram-sync
+  useEffect(() => {
+    if (!Array.isArray(sharedSheets) || sharedSheets.length === 0) return;
+    if (sharedSheets === sheetsRef.current) return;
+    sheetsRef.current = sharedSheets;
+    setLocalSheets(sharedSheets);
+    const active =
+      sharedSheets.find((s) => s.id === activeSheetIdRef.current) ??
+      sharedSheets[0];
+    if (active && active.id !== activeSheetIdRef.current) {
+      setActiveSheetId(active.id);
+    }
+    const model = editorRef.current?.getModel();
+    if (
+      active &&
+      !focused &&
+      model &&
+      !model.isDisposed() &&
+      model.getValue() !== active.content
+    ) {
+      isRemoteEditRef.current = true;
+      model.setValue(active.content);
+      isRemoteEditRef.current = false;
+      printedRef.current = active.content;
+    }
+  }, [sharedSheets, focused]);
+
   const cancelPendingApply = () => {
     if (timerRef.current === null) return;
     clearTimeout(timerRef.current);
@@ -186,15 +251,31 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     if (draft === null || readOnlyRef.current) return;
 
     const base = baseRef.current;
+    const updatedSheets = (sheetsRef.current ?? []).map((s) =>
+      s.id === activeSheetIdRef.current ? { ...s, content: draft } : s,
+    );
+    commitSheets(updatedSheets, false);
+
     let next;
     let plan;
+    let mergedAst = [];
     let nonDdlStatements = [];
     try {
-      const parsed = parseMySQL(draft);
-      nonDdlStatements = parsed.nonDdlStatements;
-      next = reconcileMySQL(parsed.ast, base, base.database);
+      for (const sheet of updatedSheets) {
+        const parsed = parseMySQL(sheet.content);
+        mergedAst = mergedAst.concat(parsed.ast);
+        nonDdlStatements = nonDdlStatements.concat(parsed.nonDdlStatements);
+      }
+      next = reconcileMySQL(mergedAst, base, base.database);
       plan = diffDiagram(base, next);
     } catch (error) {
+      // Re-parse only active sheet if it caused the error so markers stay accurate
+      try {
+        parseMySQL(draft);
+      } catch (sheetError) {
+        reportProblems(toProblems(sheetError, t));
+        return;
+      }
       reportProblems(toProblems(error, t));
       return;
     }
@@ -227,7 +308,14 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     printedRef.current = draft;
     draftRef.current = null;
     reportProblems([]);
-  }, [reportProblems, setRedoStack, setSharedNonDdl, setUndoStack, t]);
+  }, [
+    commitSheets,
+    reportProblems,
+    setRedoStack,
+    setSharedNonDdl,
+    setUndoStack,
+    t,
+  ]);
 
   const applyDraftRef = useRef(applyDraft);
   applyDraftRef.current = applyDraft;
@@ -289,6 +377,8 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       )) {
         if (item.updatedAt < cutoff) continue;
         next[userId] = item;
+        // Only draw highlights when viewer is on the same sheet
+        if (item.sheetId && item.sheetId !== activeSheetIdRef.current) continue;
         const sel = item.selection;
         if (!sel) continue;
         // Hide decorations outside the viewer's scrolled viewport
@@ -348,6 +438,55 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       );
     };
 
+    const handleRemoteSheetEdit = (e) => {
+      const { sheetId, content } = e.detail ?? {};
+      if (!sheetId || typeof content !== "string") return;
+      const nextSheets = (sheetsRef.current ?? []).map((s) =>
+        s.id === sheetId ? { ...s, content } : s,
+      );
+      if (nextSheets.every((s) => s.id !== sheetId)) {
+        nextSheets.push({ id: sheetId, name: `${sheetId}.sql`, content });
+      }
+      commitSheets(nextSheets, false);
+
+      if (sheetId === activeSheetIdRef.current) {
+        const editor = editorRef.current;
+        const model = editor?.getModel();
+        if (
+          editor &&
+          model &&
+          !model.isDisposed() &&
+          model.getValue() !== content
+        ) {
+          const pos = editor.getPosition();
+          isRemoteEditRef.current = true;
+          model.setValue(content);
+          if (pos) {
+            const line = Math.min(pos.lineNumber, model.getLineCount());
+            const col = Math.min(pos.column, model.getLineMaxColumn(line));
+            editor.setPosition({ lineNumber: line, column: col });
+          }
+          isRemoteEditRef.current = false;
+          printedRef.current = content;
+        }
+      }
+      draftRef.current =
+        nextSheets.find((s) => s.id === activeSheetIdRef.current)?.content ??
+        "";
+      onSqlChange?.(nextSheets.map((s) => s.content).join("\n\n"));
+      cancelPendingApply();
+      timerRef.current = setTimeout(
+        () => applyDraftRef.current(),
+        APPLY_DELAY_MS,
+      );
+    };
+
+    const handleRemoteSheetMeta = (e) => {
+      const sheets = e.detail?.sheets;
+      if (!Array.isArray(sheets) || sheets.length === 0) return;
+      commitSheets(sheets, false);
+    };
+
     const handleRemoteCodeSelection = (e) => {
       const payload = e.detail;
       if (!payload?.id || !payload?.selection) return;
@@ -355,6 +494,15 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
         ...payload,
         updatedAt: Date.now(),
       };
+      setSheetUsers((prev) => ({
+        ...prev,
+        [payload.id]: {
+          name: payload.name,
+          emoji: payload.emoji,
+          color: payload.color,
+          sheetId: payload.sheetId,
+        },
+      }));
       renderRemoteSelections();
     };
 
@@ -363,8 +511,26 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       const editor = editorRef.current;
       const item = targetId && remoteSelectionsRef.current[targetId];
       if (!editor || !item?.selection) return;
-      editor.revealLineInCenter(item.selection.startLineNumber);
-      renderRemoteSelections();
+      if (item.sheetId && item.sheetId !== activeSheetIdRef.current) {
+        const targetSheet = (sheetsRef.current ?? []).find(
+          (s) => s.id === item.sheetId,
+        );
+        if (targetSheet) {
+          setActiveSheetId(targetSheet.id);
+          activeSheetIdRef.current = targetSheet.id;
+          const model = editor.getModel();
+          if (model && !model.isDisposed()) {
+            isRemoteEditRef.current = true;
+            model.setValue(targetSheet.content);
+            isRemoteEditRef.current = false;
+            printedRef.current = targetSheet.content;
+          }
+        }
+      }
+      setTimeout(() => {
+        editor.revealLineInCenter(item.selection.startLineNumber);
+        renderRemoteSelections();
+      }, 30);
     };
 
     const handleSpotlightTable = (e) => {
@@ -376,10 +542,21 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
         return;
       }
       const escaped = String(tableName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const match = new RegExp(
+      const re = new RegExp(
         `CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+[\\\`"]?${escaped}[\\\`"]?\\b`,
         "i",
-      ).exec(model.getValue());
+      );
+      const sheets = sheetsRef.current ?? [];
+      let foundSheet = sheets.find((s) => re.test(s.content));
+      if (foundSheet && foundSheet.id !== activeSheetIdRef.current) {
+        setActiveSheetId(foundSheet.id);
+        activeSheetIdRef.current = foundSheet.id;
+        isRemoteEditRef.current = true;
+        model.setValue(foundSheet.content);
+        isRemoteEditRef.current = false;
+        printedRef.current = foundSheet.content;
+      }
+      const match = re.exec(model.getValue());
       if (!match) return;
       const pos = model.getPositionAt(match.index);
       editor.revealLineInCenter(pos.lineNumber);
@@ -404,6 +581,8 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     };
 
     window.addEventListener("drawdb:remote-code-edit", handleRemoteCodeEdit);
+    window.addEventListener("drawdb:remote-sheet-edit", handleRemoteSheetEdit);
+    window.addEventListener("drawdb:remote-sheet-meta", handleRemoteSheetMeta);
     window.addEventListener(
       "drawdb:remote-code-selection",
       handleRemoteCodeSelection,
@@ -420,6 +599,14 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
         handleRemoteCodeEdit,
       );
       window.removeEventListener(
+        "drawdb:remote-sheet-edit",
+        handleRemoteSheetEdit,
+      );
+      window.removeEventListener(
+        "drawdb:remote-sheet-meta",
+        handleRemoteSheetMeta,
+      );
+      window.removeEventListener(
         "drawdb:remote-code-selection",
         handleRemoteCodeSelection,
       );
@@ -433,17 +620,20 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
         renderRemoteSelections,
       );
     };
-  }, [onSqlChange]);
+  }, [commitSheets, onSqlChange]);
 
   const handleChange = (value) => {
     onSqlChange?.(value);
     if (readOnlyRef.current) return;
 
     if (!isRemoteEditRef.current && typeof value === "string") {
+      const sheetId = activeSheetIdRef.current;
       const emit = () => {
         lastCodeEmitRef.current = Date.now();
         window.dispatchEvent(
-          new CustomEvent("drawdb:code-edit", { detail: { text: value } }),
+          new CustomEvent("drawdb:sheet-edit", {
+            detail: { sheetId, content: value },
+          }),
         );
       };
       const elapsed = Date.now() - lastCodeEmitRef.current;
@@ -487,6 +677,7 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       window.dispatchEvent(
         new CustomEvent("drawdb:code-selection", {
           detail: {
+            sheetId: activeSheetIdRef.current,
             selection: {
               startLineNumber: sel.startLineNumber,
               startColumn: sel.startColumn,
@@ -502,17 +693,80 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     );
   };
 
+  const handleSwitchSheet = (sheetId) => {
+    if (sheetId === activeSheetIdRef.current) return;
+    applyDraftRef.current();
+    const target = (sheetsRef.current ?? []).find((s) => s.id === sheetId);
+    if (!target) return;
+    setActiveSheetId(sheetId);
+    activeSheetIdRef.current = sheetId;
+    const model = editorRef.current?.getModel();
+    if (model && !model.isDisposed()) {
+      isRemoteEditRef.current = true;
+      model.setValue(target.content);
+      isRemoteEditRef.current = false;
+      printedRef.current = target.content;
+      draftRef.current = null;
+      reportProblems([]);
+    }
+  };
+
+  const handleAddSheet = () => {
+    applyDraftRef.current();
+    const num = (sheetsRef.current?.length ?? 1) + 1;
+    const id = `sheet-${Date.now()}`;
+    const newSheet = { id, name: `module_${num}.sql`, content: "" };
+    const nextSheets = [...(sheetsRef.current ?? []), newSheet];
+    commitSheets(nextSheets, true);
+    setActiveSheetId(id);
+    activeSheetIdRef.current = id;
+    const model = editorRef.current?.getModel();
+    if (model && !model.isDisposed()) {
+      isRemoteEditRef.current = true;
+      model.setValue("");
+      isRemoteEditRef.current = false;
+      printedRef.current = "";
+      draftRef.current = null;
+      reportProblems([]);
+    }
+  };
+
+  const handleRenameSheet = (sheet) => {
+    const nextName = window.prompt("Rename sheet:", sheet.name)?.trim();
+    if (!nextName || nextName === sheet.name) return;
+    const nextSheets = (sheetsRef.current ?? []).map((s) =>
+      s.id === sheet.id ? { ...s, name: nextName } : s,
+    );
+    commitSheets(nextSheets, true);
+  };
+
+  const handleDeleteSheet = (sheetId) => {
+    const current = sheetsRef.current ?? [];
+    if (current.length <= 1) return;
+    const nextSheets = current.filter((s) => s.id !== sheetId);
+    commitSheets(nextSheets, true);
+    if (activeSheetIdRef.current === sheetId) {
+      handleSwitchSheet(nextSheets[0].id);
+    }
+    draftRef.current =
+      nextSheets.find((s) => s.id === activeSheetIdRef.current)?.content ?? "";
+    applyDraftRef.current();
+  };
+
   const handleRunSQL = useCallback(async () => {
-    const sql =
+    const activeValue =
       editorRef.current?.getValue() ??
       draftRef.current ??
       printedRef.current ??
       "";
-    if (!sql.trim()) return;
+    const mergedSql = (sheetsRef.current ?? [])
+      .map((s) => (s.id === activeSheetIdRef.current ? activeValue : s.content))
+      .join("\n\n");
+    if (!mergedSql.trim()) return;
 
     setRunning(true);
     try {
-      const payload = await runMySQLSandbox(sql);
+      const payload = await runMySQLSandbox(mergedSql);
       const results = payload.results ?? payload;
       setRunResults(results);
       const hasRows =
@@ -520,9 +774,9 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
       setResultFilter(hasRows ? "tables" : "all");
       const hasError =
         Array.isArray(results) && results.some((r) => r.status === "error");
-      const triggerGraph = parseTriggerGraph(sql);
+      const triggerGraph = parseTriggerGraph(mergedSql);
       emitActivitySequence(
-        buildActivitySteps(sql, triggerGraph, hasError),
+        buildActivitySteps(mergedSql, triggerGraph, hasError),
         280,
       );
       if (payload.engine) {
@@ -601,6 +855,59 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
         >
           {t("run_sql")}
         </Button>
+      </div>
+      <div className="flex items-center gap-1 px-2 py-1 border-b border-color shrink-0 overflow-x-auto text-[11px]">
+        {localSheets.map((sheet) => {
+          const isActive = sheet.id === activeSheetId;
+          const peers = Object.values(sheetUsers).filter(
+            (u) => u.sheetId === sheet.id,
+          );
+          return (
+            <div
+              key={sheet.id}
+              onClick={() => handleSwitchSheet(sheet.id)}
+              onDoubleClick={() => handleRenameSheet(sheet)}
+              title="Double-click to rename"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                isActive
+                  ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 font-medium"
+                  : "opacity-65 hover:opacity-100 hover:bg-zinc-500/10"
+              }`}
+            >
+              <span>{sheet.name}</span>
+              {peers.map((u, idx) => (
+                <span
+                  key={idx}
+                  className="inline-block w-1.5 h-1.5 rounded-full"
+                  style={{ backgroundColor: u.color }}
+                  title={u.name}
+                />
+              ))}
+              {localSheets.length > 1 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteSheet(sheet.id);
+                  }}
+                  className="ms-0.5 opacity-50 hover:opacity-100"
+                  aria-label={`Close ${sheet.name}`}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          onClick={handleAddSheet}
+          className="px-1.5 py-0.5 rounded-sm opacity-60 hover:opacity-100 hover:bg-zinc-500/10 shrink-0"
+          title="Add SQL sheet"
+          aria-label="Add SQL sheet"
+        >
+          +
+        </button>
       </div>
       <div className="flex-1 min-h-0">
         <CodeEditor
