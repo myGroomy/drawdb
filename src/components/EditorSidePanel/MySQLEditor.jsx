@@ -749,12 +749,29 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     const current = sheetsRef.current ?? [];
     if (current.length <= 1) return;
     const nextSheets = current.filter((s) => s.id !== sheetId);
+    const nextActive =
+      activeSheetIdRef.current === sheetId
+        ? nextSheets[0]
+        : nextSheets.find((s) => s.id === activeSheetIdRef.current) ??
+          nextSheets[0];
+
     commitSheets(nextSheets, true);
-    if (activeSheetIdRef.current === sheetId) {
-      handleSwitchSheet(nextSheets[0].id);
+    setActiveSheetId(nextActive.id);
+    activeSheetIdRef.current = nextActive.id;
+
+    const model = editorRef.current?.getModel();
+    if (
+      model &&
+      !model.isDisposed() &&
+      model.getValue() !== nextActive.content
+    ) {
+      isRemoteEditRef.current = true;
+      model.setValue(nextActive.content);
+      isRemoteEditRef.current = false;
     }
-    draftRef.current =
-      nextSheets.find((s) => s.id === activeSheetIdRef.current)?.content ?? "";
+
+    printedRef.current = nextActive.content;
+    draftRef.current = nextActive.content;
     applyDraftRef.current();
   };
 
