@@ -330,7 +330,9 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
 
       const model = editorRef.current?.getModel();
       if (model && !model.isDisposed() && model.getValue() !== text) {
+        isRemoteEditRef.current = true;
         model.setValue(text);
+        isRemoteEditRef.current = false;
       }
     },
     [reportProblems],
@@ -340,6 +342,9 @@ export default function MySQLEditor({ onProblemsChange, onSqlChange }) {
     if (Array.isArray(sharedNonDdl)) {
       nonDdlRef.current = sharedNonDdl;
     }
+    // In multi-sheet mode, each sheet owns its own SQL — never overwrite
+    // the active sheet with the combined SQL generated from all sheets.
+    if ((sheetsRef.current?.length ?? 1) > 1) return;
     const generated = generateMySQL(liveRef.current, nonDdlRef.current);
     if (generated === printedRef.current) return;
 
